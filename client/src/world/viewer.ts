@@ -42,7 +42,6 @@ export async function startViewer(root: HTMLElement): Promise<void> {
   }
 
   const look = { ...DEFAULT_LOOK };
-  look.exposure = number(params, "exp", look.exposure);
   look.hazeDensity *= number(params, "haze", 1);
   const view = createWorldView(canvas, data, look);
 

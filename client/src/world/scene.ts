@@ -1,11 +1,8 @@
 // Builds the world from loaded data and draws it.
 
 import * as THREE from "three";
-import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
-import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
-import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
-import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
 import type { WorldData } from "./loadWorld";
+import { createFinish } from "./post";
 import { createProps } from "./props";
 import {
   ROAD_FRAGMENT,
@@ -21,29 +18,75 @@ import {
 const NEAR_M = 0.4;
 const FAR_M = 160_000;
 /** Vertical field of view, in degrees. */
-const FIELD_OF_VIEW = 52;
+const FIELD_OF_VIEW = 58;
 /** The asphalt mesh is a little wider than the road so its broken edge can be cut in the shader. */
 const ROAD_EDGE_MARGIN_M = 0.3;
 const CROSSFALL = 0.015;
 /** Sun shadows are drawn live within this distance of the camera; beyond it the baked ones serve. */
 const SHADOW_RANGE_M = 130;
 const SHADOW_MAP_SIZE = 3072;
+/** The shadow camera stands this far towards the sun and sees this deep a slab of the world. */
+const SHADOW_DISTANCE_M = 450;
+const SHADOW_DEPTH_M = 400;
 
 export interface LookSettings {
-  /** Brightness of the final image. */
-  exposure: number;
   /** Haze: density at sea level per metre, and the height over which it thins out. */
   hazeDensity: number;
   hazeScaleHeightM: number;
-  bloom: number;
 }
 
 export const DEFAULT_LOOK: LookSettings = {
-  exposure: 1.08,
   hazeDensity: 0.000038,
   hazeScaleHeightM: 1400,
-  bloom: 0.035,
 };
+
+/**
+ * Smooth noise for the shaders, as a texture: four octaves, repeating every 64 units.
+ * Each channel is an independent pattern. Values run 0 to about 0.94, like the sum they replace.
+ */
+function noiseTexture(): THREE.DataTexture {
+  const size = 512;
+  const data = new Uint8Array(size * size * 4);
+  let seed = 20261115;
+  const random = (): number => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    return seed / 4294967296;
+  };
+  const sums = new Float32Array(size * size * 4);
+  for (let channel = 0; channel < 4; channel++) {
+    let amplitude = 0.5;
+    for (let cells = 64; cells <= size; cells *= 2) {
+      const lattice = Float32Array.from({ length: cells * cells }, random);
+      const scale = cells / size;
+      for (let y = 0; y < size; y++) {
+        const fy = y * scale;
+        const y0 = Math.floor(fy);
+        const ty = fy - y0;
+        const sy = ty * ty * (3 - 2 * ty);
+        for (let x = 0; x < size; x++) {
+          const fx = x * scale;
+          const x0 = Math.floor(fx);
+          const tx = fx - x0;
+          const sx = tx * tx * (3 - 2 * tx);
+          const at = (i: number, j: number): number => lattice[(j % cells) * cells + (i % cells)] ?? 0;
+          const top = at(x0, y0) + (at(x0 + 1, y0) - at(x0, y0)) * sx;
+          const bottom = at(x0, y0 + 1) + (at(x0 + 1, y0 + 1) - at(x0, y0 + 1)) * sx;
+          const index = (y * size + x) * 4 + channel;
+          sums[index] = (sums[index] ?? 0) + (top + (bottom - top) * sy) * amplitude;
+        }
+      }
+      amplitude *= 0.5;
+    }
+  }
+  for (let i = 0; i < sums.length; i++) data[i] = Math.round(Math.min((sums[i] ?? 0) * 255, 255));
+  const texture = new THREE.DataTexture(data, size, size, THREE.RGBAFormat, THREE.UnsignedByteType);
+  texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
+  texture.minFilter = THREE.LinearMipmapLinearFilter;
+  texture.magFilter = THREE.LinearFilter;
+  texture.generateMipmaps = true;
+  texture.needsUpdate = true;
+  return texture;
+}
 
 export interface WorldView {
   readonly camera: THREE.PerspectiveCamera;
@@ -108,7 +151,6 @@ export function createWorldView(canvas: HTMLCanvasElement, data: WorldData, look
 
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: "high-performance", stencil: false });
   renderer.outputColorSpace = THREE.SRGBColorSpace;
-  renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.setClearColor(0x000000, 1);
 
   const scene = new THREE.Scene();
@@ -124,6 +166,9 @@ export function createWorldView(canvas: HTMLCanvasElement, data: WorldData, look
     uSky: { value: textures.sky },
     uHaze: { value: new THREE.Vector3(look.hazeDensity, 1 / look.hazeScaleHeightM, 1) },
     uTime: { value: 0 },
+    uNoise: { value: noiseTexture() },
+    uShadowDepthM: { value: SHADOW_DEPTH_M },
+    uShadowTexelM: { value: (SHADOW_RANGE_M * 2) / SHADOW_MAP_SIZE },
     uShadowMap: { value: null as THREE.Texture | null },
     uShadowMatrix: { value: new THREE.Matrix4() },
     uShadowRange: { value: SHADOW_RANGE_M },
@@ -232,7 +277,14 @@ export function createWorldView(canvas: HTMLCanvasElement, data: WorldData, look
   shadowDepth.minFilter = shadowDepth.magFilter = THREE.NearestFilter;
   shadowTarget.depthTexture = shadowDepth;
   shared.uShadowMap.value = shadowDepth;
-  const shadowCamera = new THREE.OrthographicCamera(-SHADOW_RANGE_M, SHADOW_RANGE_M, SHADOW_RANGE_M, -SHADOW_RANGE_M, 1, 900);
+  const shadowCamera = new THREE.OrthographicCamera(
+    -SHADOW_RANGE_M,
+    SHADOW_RANGE_M,
+    SHADOW_RANGE_M,
+    -SHADOW_RANGE_M,
+    SHADOW_DISTANCE_M - SHADOW_DEPTH_M / 2,
+    SHADOW_DISTANCE_M + SHADOW_DEPTH_M / 2,
+  );
   const depthOnly = new THREE.MeshBasicMaterial({ colorWrite: false, side: THREE.DoubleSide });
   const toTexture = new THREE.Matrix4().set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1);
   const sunDir = shared.uSunDir.value;
@@ -240,14 +292,14 @@ export function createWorldView(canvas: HTMLCanvasElement, data: WorldData, look
   function renderShadows(): void {
     // Move in whole texels, or the shadow edges crawl as the camera moves.
     const texel = (SHADOW_RANGE_M * 2) / SHADOW_MAP_SIZE;
-    shadowCamera.position.copy(sunDir).multiplyScalar(450);
+    shadowCamera.position.copy(sunDir).multiplyScalar(SHADOW_DISTANCE_M);
     shadowCamera.lookAt(0, 0, 0);
     shadowCamera.updateMatrixWorld();
     const local = camera.position.clone().applyMatrix4(shadowCamera.matrixWorldInverse);
     local.x = Math.round(local.x / texel) * texel;
     local.y = Math.round(local.y / texel) * texel;
-    local.z = -450;
-    shadowCamera.position.copy(local.applyMatrix4(shadowCamera.matrixWorld)).addScaledVector(sunDir, 450);
+    local.z = -SHADOW_DISTANCE_M;
+    shadowCamera.position.copy(local.applyMatrix4(shadowCamera.matrixWorld)).addScaledVector(sunDir, SHADOW_DISTANCE_M);
     shadowCamera.updateMatrixWorld();
     shadowCamera.updateProjectionMatrix();
     shared.uShadowMatrix.value
@@ -265,13 +317,9 @@ export function createWorldView(canvas: HTMLCanvasElement, data: WorldData, look
     skyMesh.visible = seaMesh.visible = road.visible = true;
   }
 
-  // --- finish: render in floating point with multisampling, add a little glare, then tone map.
-  const target = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 });
-  const composer = new EffectComposer(renderer, target);
-  composer.addPass(new RenderPass(scene, camera));
-  const bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), look.bloom, 0.6, 6.0);
-  composer.addPass(bloom);
-  composer.addPass(new OutputPass());
+  // --- finish: bloom, the eye's adaptation, tone mapping and grain (see post.ts)
+  const finish = createFinish(renderer);
+  let lastTimeS: number | null = null;
 
   return {
     camera,
@@ -282,26 +330,23 @@ export function createWorldView(canvas: HTMLCanvasElement, data: WorldData, look
     render(timeS) {
       shared.uTime.value = timeS;
       shared.uHaze.value.set(look.hazeDensity, 1 / look.hazeScaleHeightM, 1);
-      renderer.toneMappingExposure = look.exposure;
-      bloom.strength = look.bloom;
       camera.updateMatrixWorld();
       renderShadows();
-      composer.render();
+      finish.render(scene, camera, lastTimeS === null ? 0 : timeS - lastTimeS, timeS);
+      lastTimeS = timeS;
     },
     resize(width, height, pixelRatio) {
       renderer.setPixelRatio(pixelRatio);
       renderer.setSize(width, height, false);
-      composer.setPixelRatio(pixelRatio);
-      composer.setSize(width, height);
+      finish.setSize(Math.round(width * pixelRatio), Math.round(height * pixelRatio));
       camera.aspect = width / height;
       camera.updateProjectionMatrix();
     },
     dispose() {
       // Everything on the GPU, then the context itself: each ride starts with a new canvas, and
       // the browser only allows a handful of live contexts.
-      composer.dispose();
-      bloom.dispose();
-      target.dispose();
+      finish.dispose();
+      shared.uNoise.value.dispose();
       shadowTarget.dispose();
       shadowDepth.dispose();
       depthOnly.dispose();

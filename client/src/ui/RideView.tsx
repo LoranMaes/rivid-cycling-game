@@ -18,7 +18,7 @@ import "../world/viewer"; // for the window.worldReady declaration
 const DEFAULT_RIDER_KG = 75;
 const DEFAULT_TOTAL_MASS_KG = DEFAULT_RIDER_KG + 8;
 /** Render at most this many pixels per CSS pixel; full Retina resolution costs more than it shows. */
-const MAX_PIXEL_RATIO = 1.25;
+const MAX_PIXEL_RATIO = 1.5;
 const HUD_INTERVAL_MS = 120;
 
 export interface RideViewProps {

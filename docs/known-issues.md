@@ -4,18 +4,32 @@ Things found and deliberately left for later. Remove a line when it is fixed.
 
 ## The look
 
-Done in the polish pass of 2026-11-15: rock and scree are laid from three sides on slopes, the ground is
-darker, 7,000 loose rocks and boulders cast shadows near the road, and painted blocks edge the road above
-drops.
+Done so far:
 
-Still open:
+- Polish pass: rock and scree laid from three sides on slopes, darker ground, 7,000 loose rocks and
+  boulders casting shadows near the road, painted blocks edging the road above drops.
+- Realism pass, after studying how Saltline (the reference Loran pointed to) gets its look. Its
+  realism comes mostly from lighting, atmosphere and the finished image, not from its surfaces. Taken
+  over: a wide threshold-free bloom, the eye adapting to brightness, ACES blended with AgX, a gentle
+  contrast and colour grade, vignette, film grain and dither, shadows that are sharp where they touch
+  and soft far away, roughness added where fine bumps blur away (no sparkle in low sun), and a
+  smooth reading of the baked light map up close.
+- Optimisation: the ground shader reads only the materials present at each point and takes its noise
+  from a texture. Frame time on the M3 Pro, GPU made to finish each frame: about 11 ms at 2268x1473
+  (1.5x CSS pixels, what the ride now uses), down from 18.5 ms. That is roughly 88 frames a second.
+
+Still open, from Saltline's list:
+
+- Sun glare and lens flare when the sun is in frame, and lens dirt.
+- Haze lit by the sun with shafts of shadow through it (ray-marched; about 1 to 1.5 ms).
+- Ambient occlusion computed on screen, for the creases between rocks and ground.
+- Motion blur at speed, and a dynamic-resolution safety net for slower machines.
+
+Still open, ours:
 
 - Rocks only exist within about 115 m of the road. Beyond that the ground is texture on smooth shapes.
 - The sky is clear with little cloud.
 - Looking towards the sun, the far ground is pale with haze.
-- Frame time on the M3 Pro after the polish pass, GPU made to finish each frame: 15 ms at the ride's
-  resolution (1890x1228, 1.25x CSS pixels), about 66 frames a second. That is above 60 with little to
-  spare; the ground shader is the cost.
 
 ## Code, from the whole-branch review of 2026-11-15
 

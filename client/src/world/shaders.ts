@@ -14,30 +14,61 @@ uniform vec2 uSkyTurn;     // cos and sin of the angle between the world and the
 uniform sampler2D uSky;    // the sky image, equirectangular
 uniform vec3 uHaze;        // x: density at sea level (1/m), y: 1 / scale height (1/m), z: strength
 uniform float uTime;
+uniform sampler2D uNoise;        // tiling smooth noise
 uniform sampler2D uShadowMap;   // depth seen from the sun, around the camera
 uniform mat4 uShadowMatrix;     // world -> shadow map texture space
 uniform float uShadowRange;     // metres from the camera that the shadow map covers
 
+uniform float uShadowDepthM;    // metres between the shadow map's near and far planes
+uniform float uShadowTexelM;    // metres one shadow-map texel covers
+
+float interleavedNoise(vec2 p) {
+  return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715))));
+}
+
+vec2 disc(int i, float count, float turn) {
+  float angle = float(i) * 2.39996323 + turn;
+  return sqrt((float(i) + 0.5) / count) * vec2(cos(angle), sin(angle));
+}
+
 // Sun shadow near the camera, from the shadow map. 1 where the sun reaches.
-// The baked island shadow covers everything; this adds what it is too coarse to hold:
-// the shadows of road cuttings, banks and boulders.
+// The baked island shadow covers everything; this adds what it is too coarse to hold: the
+// shadows of rocks, blocks, banks and cuttings. A shadow is sharp where it touches the thing
+// that casts it and soft far from it, as the sun's are (after Saltline's PCSS).
 float nearShadow(vec3 worldPos, vec3 normal) {
   float dist = length(worldPos - cameraPosition);
   if (dist > uShadowRange) return 1.0;
-  // Step off the surface a little so it does not shadow itself at this low sun.
-  // Step off the surface, and a little towards the sun for faces the light only grazes.
-  vec4 p = uShadowMatrix * vec4(worldPos + normal * 0.22 + uSunDir * 0.14, 1.0);
+  // The sun is low, so most ground is lit at a glancing angle: step off the surface further
+  // the more glancing it is, or the surface shadows itself.
+  float NoL = clamp(dot(normal, uSunDir), 0.05, 1.0);
+  float glancing = sqrt(1.0 - NoL * NoL) / NoL;
+  vec4 p = uShadowMatrix * vec4(worldPos + normal * (0.03 + 0.10 * (1.0 - NoL)), 1.0);
   vec3 q = p.xyz / p.w;
   if (q.x < 0.0 || q.x > 1.0 || q.y < 0.0 || q.y > 1.0 || q.z > 1.0) return 1.0;
+  float bias = (0.04 + min(0.05 * glancing, 0.3)) / uShadowDepthM;
   vec2 texel = 1.0 / vec2(textureSize(uShadowMap, 0));
-  float lit = 0.0;
-  for (int y = -1; y <= 1; y++) {
-    for (int x = -1; x <= 1; x++) {
-      float depth = texture(uShadowMap, q.xy + vec2(float(x), float(y)) * texel * 1.5).r;
-      lit += step(q.z - 0.0009, depth);
+  float turn = interleavedNoise(gl_FragCoord.xy) * 6.2831853;
+
+  // How far away is whatever stands between here and the sun?
+  float blockers = 0.0;
+  float blockerDepth = 0.0;
+  for (int i = 0; i < 6; i++) {
+    float depth = texture(uShadowMap, q.xy + disc(i, 6.0, turn) * texel * 9.0).r;
+    if (depth < q.z - bias) {
+      blockerDepth += depth;
+      blockers += 1.0;
     }
   }
-  return mix(lit / 9.0, 1.0, smoothstep(uShadowRange * 0.75, uShadowRange, dist));
+  float fade = smoothstep(uShadowRange * 0.75, uShadowRange, dist);
+  if (blockers < 0.5) return 1.0;
+
+  float gapM = (q.z - blockerDepth / blockers) * uShadowDepthM;
+  float radius = clamp(gapM * 0.02 / uShadowTexelM, 1.0, 14.0);
+  float lit = 0.0;
+  for (int i = 0; i < 12; i++) {
+    lit += step(q.z - bias, texture(uShadowMap, q.xy + disc(i, 12.0, turn + 1.7) * texel * radius).r);
+  }
+  return mix(lit / 12.0, 1.0, fade);
 }
 
 // World direction -> direction in the sky image's frame.
@@ -138,15 +169,10 @@ float valueNoise(vec2 p) {
              mix(hash12(i + vec2(0.0, 1.0)), hash12(i + vec2(1.0, 1.0)), u.x), u.y);
 }
 
+// Four octaves of smooth noise, 0 to 1, read from a texture that repeats every 64 units.
+// Computing it per pixel was the single largest cost of the ground.
 float fbm(vec2 p) {
-  float sum = 0.0;
-  float amp = 0.5;
-  for (int i = 0; i < 4; i++) {
-    sum += amp * valueNoise(p);
-    p = p * 2.03 + vec2(17.1, 9.2);
-    amp *= 0.5;
-  }
-  return sum;
+  return texture(uNoise, p / 64.0).r;
 }
 `;
 
@@ -188,27 +214,46 @@ const float FAR_SCALE = 1.0 / 41.0;
 // One ground material at a point: colour, normal offset, occlusion, roughness, height.
 struct Layer { vec3 albedo; vec2 bump; float ao; float rough; float height; };
 
-Layer readLayer(float layer, vec2 uvNear, vec2 uvFar, float far, float mid) {
+const Layer NO_LAYER = Layer(vec3(0.0), vec2(0.0), 1.0, 1.0, 0.0);
+
+// Reads one material. It is called inside branches (a material that is absent is not read at
+// all), where the GPU cannot tell by itself how much detail a pixel covers, so the rate of
+// change of the texture coordinates is passed in.
+//   near: uv and its change per pixel at the material's own size
+//   wide: the same for a repeat tens of metres across, used for patches of light and dark
+Layer readLayer(float layer, vec2 uv, vec2 dx, vec2 dy, vec2 uvWide, vec2 wdx, vec2 wdy, float far, float mid) {
   Layer l;
-  vec3 arh = texture(uArh, vec3(uvNear, layer)).rgb;
-  vec3 colourNear = texture(uAlbedo, vec3(uvNear, layer)).rgb;
   // The wide sample is read blurred: it gives patches of lighter and darker ground at the scale
   // of tens of metres without drawing stones the size of houses.
-  vec3 colourFar = texture(uAlbedo, vec3(uvFar, layer), 2.5).rgb;
-  vec3 colourMean = textureLod(uAlbedo, vec3(uvNear, layer), 9.0).rgb;
-  vec2 bumpNear = texture(uNormal, vec3(uvNear, layer)).xy * 2.0 - 1.0;
-  vec2 bumpFar = texture(uNormal, vec3(uvFar, layer), 2.0).xy * 2.0 - 1.0;
-  vec3 variation = colourFar / max(colourMean, vec3(0.02));
-  // In the middle distance the repeat would show as a grid of dots. A second copy, larger and
-  // turned, is mixed in there so no single repeat is left standing.
-  vec3 colourMid = texture(uAlbedo, vec3(mat2(0.6, 0.8, -0.8, 0.6) * uvNear * 0.27, layer)).rgb;
-  colourNear = mix(colourNear, colourMid, mid);
-  // Far away one repeat covers less than a pixel and only its average colour is left.
-  l.albedo = mix(colourNear, colourMean, far) * mix(vec3(1.0), variation, 0.55);
-  l.bump = mix(bumpNear, vec2(0.0), far) + bumpFar * 0.3;
-  l.ao = mix(arh.r, 1.0, far * 0.7);
-  l.rough = arh.g;
-  l.height = arh.b;
+  vec3 colourWide = textureGrad(uAlbedo, vec3(uvWide, layer), wdx * 5.7, wdy * 5.7).rgb;
+  vec3 colourMean = textureLod(uAlbedo, vec3(uv, layer), 9.0).rgb;
+  vec2 bumpWide = textureGrad(uNormal, vec3(uvWide, layer), wdx * 4.0, wdy * 4.0).xy * 2.0 - 1.0;
+  vec3 variation = colourWide / max(colourMean, vec3(0.02));
+  l.bump = bumpWide * 0.3;
+  if (far < 0.999) {
+    vec3 arh = textureGrad(uArh, vec3(uv, layer), dx, dy).rgb;
+    vec3 colourNear = textureGrad(uAlbedo, vec3(uv, layer), dx, dy).rgb;
+    vec3 normalNear = textureGrad(uNormal, vec3(uv, layer), dx, dy).xyz * 2.0 - 1.0;
+    if (mid > 0.001) {
+      // In the middle distance the repeat would show as a grid of dots. A second copy, larger and
+      // turned, is mixed in there so no single repeat is left standing.
+      mat2 turn = mat2(0.6, 0.8, -0.8, 0.6) * 0.27;
+      colourNear = mix(colourNear, textureGrad(uAlbedo, vec3(turn * uv, layer), turn * dx, turn * dy).rgb, mid);
+    }
+    // Far away one repeat covers less than a pixel and only its average colour is left.
+    l.albedo = mix(colourNear, colourMean, far) * mix(vec3(1.0), variation, 0.55);
+    l.bump += normalNear.xy * (1.0 - far);
+    l.ao = mix(arh.r, 1.0, far * 0.7);
+    // Bumps too small for a pixel average out in the texture; what is lost shows as a shorter
+    // normal, and is put back as roughness so glancing sunlight does not sparkle.
+    l.rough = sqrt(arh.g * arh.g + clamp(1.0 - length(normalNear), 0.0, 1.0) * 0.6);
+    l.height = arh.b;
+  } else {
+    l.albedo = colourMean * mix(vec3(1.0), variation, 0.55);
+    l.ao = 1.0;
+    l.rough = 0.92;
+    l.height = 0.5;
+  }
   return l;
 }
 
@@ -226,16 +271,35 @@ Layer readSide(float layer, vec2 uv, vec2 dx, vec2 dy) {
   return l;
 }
 
+// The island-wide light map has one texel every few metres. Up close that would show as soft
+// squares in the shadows; a bicubic reading (four ordinary ones) keeps the edges round.
+vec4 readLight(vec2 uv) {
+  vec2 size = vec2(textureSize(uLight, 0));
+  vec2 st = uv * size - 0.5;
+  vec2 f = fract(st);
+  vec2 base = st - f;
+  vec2 w0 = (1.0 - f) * (1.0 - f) * (1.0 - f) / 6.0;
+  vec2 w1 = (4.0 - 6.0 * f * f + 3.0 * f * f * f) / 6.0;
+  vec2 w3 = f * f * f / 6.0;
+  vec2 w2 = 1.0 - w0 - w1 - w3;
+  vec2 g0 = w0 + w1;
+  vec2 g1 = w2 + w3;
+  vec2 h0 = (base - 0.5 + w1 / g0) / size;
+  vec2 h1 = (base + 1.5 + w3 / g1) / size;
+  return (texture(uLight, vec2(h0.x, h0.y)) * g0.x + texture(uLight, vec2(h1.x, h0.y)) * g1.x) * g0.y
+       + (texture(uLight, vec2(h0.x, h1.y)) * g0.x + texture(uLight, vec2(h1.x, h1.y)) * g1.x) * g1.y;
+}
+
 void main() {
   // The sea is drawn first and without depth, so ground under it must not be drawn at all.
   if (vWorld.y < 0.0) discard;
   vec2 islandUv = (vWorld.xz - uIsland.xy) * uIsland.zw;
-  vec4 light = texture(uLight, islandUv);
   vec4 ground = texture(uGround, islandUv);
 
   vec3 V = cameraPosition - vWorld;
   float dist = length(V);
   V /= dist;
+  vec4 light = dist < 400.0 ? readLight(islandUv) : texture(uLight, islandUv);
 
   // The mesh is fine near the road and coarse far away; the baked normal is the reverse.
   vec3 baked;
@@ -266,22 +330,44 @@ void main() {
   w.w *= 1.0 - bare;
   w.y += bare * 0.4;
 
-  vec2 uvFar = mat2(0.93, 0.37, -0.37, 0.93) * vWorld.xz * FAR_SCALE;
+  // How fast the ground's coordinates change from one pixel to the next, for every reading below.
+  vec3 changeX = dFdx(vWorld);
+  vec3 changeY = dFdy(vWorld);
+  mat2 wide = mat2(0.93, 0.37, -0.37, 0.93) * FAR_SCALE;
+  vec2 uvFar = wide * vWorld.xz;
+  vec2 wdx = wide * changeX.xz;
+  vec2 wdy = wide * changeY.xz;
   float far = smoothstep(30.0, 260.0, dist);
-
   float mid = smoothstep(25.0, 90.0, dist) * 0.5;
-  Layer lava = readLayer(0.0, vWorld.xz / REPEAT_M.x, uvFar, far, mid);
-  Layer scree = readLayer(1.0, vWorld.xz / REPEAT_M.y, uvFar, far, mid);
-  // Beside the road the gravel is finer. That is a second reading at a fixed, smaller size, mixed
-  // in: changing the size of one reading from place to place would smear it across the ground.
-  Layer gravel = readLayer(1.0, vWorld.xz / (REPEAT_M.y * 0.45), uvFar, far, mid);
-  scree.albedo = mix(scree.albedo, gravel.albedo, verge);
-  scree.bump = mix(scree.bump, gravel.bump, verge);
-  scree.ao = mix(scree.ao, gravel.ao, verge);
-  scree.rough = mix(scree.rough, gravel.rough, verge);
-  scree.height = mix(scree.height, gravel.height, verge);
-  Layer ash = readLayer(2.0, vWorld.xz / REPEAT_M.z, uvFar, far, mid);
-  Layer cinder = readLayer(3.0, vWorld.xz / REPEAT_M.w, uvFar, far, mid);
+
+  // Most places hold two or three of the four materials. The others are not read at all.
+  Layer lava = NO_LAYER;
+  Layer scree = NO_LAYER;
+  Layer ash = NO_LAYER;
+  Layer cinder = NO_LAYER;
+  if (w.x > 0.004) {
+    lava = readLayer(0.0, vWorld.xz / REPEAT_M.x, changeX.xz / REPEAT_M.x, changeY.xz / REPEAT_M.x, uvFar, wdx, wdy, far, mid);
+  }
+  if (w.y > 0.004) {
+    scree = readLayer(1.0, vWorld.xz / REPEAT_M.y, changeX.xz / REPEAT_M.y, changeY.xz / REPEAT_M.y, uvFar, wdx, wdy, far, mid);
+    if (verge > 0.004) {
+      // Beside the road the gravel is finer. That is a second reading at a fixed, smaller size,
+      // mixed in: changing the size of one reading from place to place would smear it.
+      float fine = REPEAT_M.y * 0.45;
+      Layer gravel = readLayer(1.0, vWorld.xz / fine, changeX.xz / fine, changeY.xz / fine, uvFar, wdx, wdy, far, mid);
+      scree.albedo = mix(scree.albedo, gravel.albedo, verge);
+      scree.bump = mix(scree.bump, gravel.bump, verge);
+      scree.ao = mix(scree.ao, gravel.ao, verge);
+      scree.rough = mix(scree.rough, gravel.rough, verge);
+      scree.height = mix(scree.height, gravel.height, verge);
+    }
+  }
+  if (w.z > 0.004) {
+    ash = readLayer(2.0, vWorld.xz / REPEAT_M.z, changeX.xz / REPEAT_M.z, changeY.xz / REPEAT_M.z, uvFar, wdx, wdy, far, mid);
+  }
+  if (w.w > 0.004) {
+    cinder = readLayer(3.0, vWorld.xz / REPEAT_M.w, changeX.xz / REPEAT_M.w, changeY.xz / REPEAT_M.w, uvFar, wdx, wdy, far, mid);
+  }
 
   // On a slope a texture laid from above is stretched into streaks. Rock and scree are therefore
   // also laid from both sides, and the three views are mixed by how squarely each faces the
@@ -290,8 +376,6 @@ void main() {
   facing /= facing.x + facing.y + facing.z;
   vec2 sides = facing.xz * (1.0 - far);
   vec3 sideNormal = vec3(0.0);
-  vec3 changeX = dFdx(vWorld);
-  vec3 changeY = dFdy(vWorld);
   if (sides.x + sides.y > 0.02) {
     float top = 1.0 - sides.x - sides.y;
     Layer lavaX = readSide(0.0, vWorld.zy / REPEAT_M.x, changeX.zy / REPEAT_M.x, changeY.zy / REPEAT_M.x);
@@ -316,7 +400,7 @@ void main() {
   // Blend by height so stones stand through dust instead of fading into it.
   vec4 h = vec4(lava.height, scree.height, ash.height, cinder.height) * mix(1.0, 0.2, far) + w * 1.4;
   float top = max(max(h.x, h.y), max(h.z, h.w));
-  vec4 b = max(h - (top - 0.22), 0.0) * step(0.001, w);
+  vec4 b = max(h - (top - 0.22), 0.0) * step(0.004, w);
   b /= max(b.x + b.y + b.z + b.w, 1e-4);
 
   vec3 albedo = lava.albedo * uTint[0] * b.x + scree.albedo * uTint[1] * b.y
@@ -410,8 +494,10 @@ void main() {
   vec2 uvWide = mat2(0.8, 0.6, -0.6, 0.8) * vec2(x, s) / 23.0;
   vec3 albedo = texture(uRoadAlbedo, uv).rgb * mix(vec3(1.0), texture(uRoadAlbedo, uvWide).rgb * 3.4, 0.45);
   vec3 arh = texture(uRoadArh, uv).rgb;
-  vec2 bump = texture(uRoadNormal, uv).xy * 2.0 - 1.0;
-  float rough = arh.g;
+  vec3 normalMap = texture(uRoadNormal, uv).xyz * 2.0 - 1.0;
+  vec2 bump = normalMap.xy;
+  // Grit too fine for a pixel is put back as roughness, so low sun does not sparkle on the road.
+  float rough = sqrt(arh.g * arh.g + clamp(1.0 - length(normalMap), 0.0, 1.0) * 0.6);
 
   // Years of tyres polish two tracks per lane.
   float lane = abs(x) - uHalfWidth * 0.5;
