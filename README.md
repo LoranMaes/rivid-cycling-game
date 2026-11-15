@@ -31,6 +31,7 @@ The world and the assets are not in the repository; these two commands rebuild t
 | `pnpm world:build` | Rebuilds the island in `client/public/world/`. |
 | `pnpm assets:fetch` | Downloads and prepares the sky and materials in `client/public/assets/`. |
 | `pnpm shots` | Captures the review viewpoints into `docs/look/`. Needs the dev server running. |
+| `pnpm flow` | Captures every step from start-up to riding into `docs/flow/`. Needs the dev server and a bridge started with `--no-ble` and without `--sim`. |
 | `pnpm test` | Runs the Rust and client tests. |
 | `pnpm lint` | Runs clippy and the TypeScript type check. |
 

@@ -17,9 +17,11 @@ export interface AppProps {
   Ride?: ComponentType<RideViewProps>;
   /** Open straight into the ride (the page was loaded with ?ride). */
   startRiding?: boolean;
+  /** Where on the route a ride starts (?s=metres). For development and screenshots. */
+  startAtM?: number;
 }
 
-export function App({ link, Ride = RideView, startRiding = false }: AppProps) {
+export function App({ link, Ride = RideView, startRiding = false, startAtM = 0 }: AppProps) {
   const status = link.status.value;
   const [overlayOpen, setOverlayOpen] = useState(false);
   const [riding, setRiding] = useState(startRiding);
@@ -42,7 +44,7 @@ export function App({ link, Ride = RideView, startRiding = false }: AppProps) {
         </p>
       )}
       {riding ? (
-        <Ride link={link} onExit={stopRiding} />
+        <Ride link={link} onExit={stopRiding} startAtM={startAtM} />
       ) : (
         status === "open" && <DevicesScreen link={link} onRide={() => setRiding(true)} />
       )}

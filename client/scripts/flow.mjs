@@ -1,0 +1,159 @@
+// Captures the whole flow, from start-up to riding, into docs/flow/.
+//
+//   pnpm flow
+//
+// Needs the dev server and a bridge started WITHOUT simulator mode, so the first screen is the
+// real starting point:  cargo run -p bridge -- --no-ble   and   pnpm --filter client dev
+
+import { spawn } from "node:child_process";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+
+const CHROME = process.env.CHROME ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
+const BASE = process.env.WORLD_URL ?? "http://localhost:5173/";
+const PORT = 9334;
+const WIDTH = 1512;
+const HEIGHT = 982;
+const OUT = resolve(import.meta.dirname, "../../docs/flow");
+
+const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
+
+async function connect() {
+  for (let attempt = 0; attempt < 50; attempt++) {
+    try {
+      const pages = await (await fetch(`http://127.0.0.1:${PORT}/json/list`)).json();
+      const page = pages.find((entry) => entry.type === "page");
+      if (page) return page.webSocketDebuggerUrl;
+    } catch {
+      // Chrome is still starting.
+    }
+    await sleep(200);
+  }
+  throw new Error("Chrome did not start");
+}
+
+function client(url) {
+  const socket = new WebSocket(url);
+  const waiting = new Map();
+  let nextId = 1;
+  socket.onmessage = (event) => {
+    const message = JSON.parse(event.data);
+    const entry = waiting.get(message.id);
+    if (!entry) return;
+    waiting.delete(message.id);
+    if (message.error) entry.fail(new Error(message.error.message));
+    else entry.done(message.result);
+  };
+  const opened = new Promise((done, fail) => {
+    socket.onopen = done;
+    socket.onerror = () => fail(new Error("cannot reach Chrome"));
+  });
+  return {
+    async send(method, params = {}) {
+      await opened;
+      const id = nextId++;
+      return new Promise((done, fail) => {
+        waiting.set(id, { done, fail });
+        socket.send(JSON.stringify({ id, method, params }));
+      });
+    },
+    close: () => socket.close(),
+  };
+}
+
+const profile = await mkdtemp(join(tmpdir(), "flow-shots-"));
+const chrome = spawn(
+  CHROME,
+  ["--headless=new", "--use-angle=metal", "--enable-gpu", "--ignore-gpu-blocklist", "--hide-scrollbars",
+    `--remote-debugging-port=${PORT}`, `--user-data-dir=${profile}`, `--window-size=${WIDTH},${HEIGHT}`, "about:blank"],
+  { stdio: "ignore" },
+);
+
+try {
+  const cdp = client(await connect());
+  await cdp.send("Runtime.enable");
+  await cdp.send("Page.enable");
+  await cdp.send("Emulation.setDeviceMetricsOverride", { width: WIDTH, height: HEIGHT, deviceScaleFactor: 1, mobile: false });
+  await mkdir(OUT, { recursive: true });
+
+  const run = async (expression) => (await cdp.send("Runtime.evaluate", { expression, awaitPromise: true })).result.value;
+  const until = async (expression, timeoutMs = 90_000) => {
+    for (let waited = 0; waited < timeoutMs; waited += 200) {
+      if (await run(expression)) return;
+      await sleep(200);
+    }
+    throw new Error(`timed out waiting for: ${expression}`);
+  };
+  const shot = async (name) => {
+    const { data } = await cdp.send("Page.captureScreenshot", { format: "png" });
+    await writeFile(join(OUT, `${name}.png`), Buffer.from(data, "base64"));
+    console.log(`captured ${name}`);
+  };
+  const open = (query = "") => cdp.send("Page.navigate", { url: `${BASE}${query}` });
+  const button = (label) => `[...document.querySelectorAll("button")].find((b) => b.textContent.trim() === ${JSON.stringify(label)})`;
+  const key = (code) => `window.dispatchEvent(new KeyboardEvent("keydown", { code: ${JSON.stringify(code)} }))`;
+  const slide = (label, value) =>
+    `(() => { const s = document.querySelector('input[aria-label=${JSON.stringify(label)}]'); s.value = ${value}; s.dispatchEvent(new Event("input", { bubbles: true })); return true; })()`;
+  /** Opens the ride at a point on the road and lets it run for a while. */
+  const ride = async (startM, seconds) => {
+    await open(`?ride&s=${startM}`);
+    await until("window.worldReady === true");
+    await sleep(seconds * 1000);
+  };
+
+  // 1. Starting up: nothing connected yet.
+  await open();
+  await until(`!!${button("Scan for devices")}`);
+  await sleep(400);
+  await shot("01-start");
+
+  // 2. Simulator mode: a trainer and a heart-rate strap connect by themselves.
+  await run(`document.querySelector('input[aria-label="Simulator mode"]').click()`);
+  await until(`document.querySelectorAll(".device-connected").length >= 2`);
+  await sleep(400);
+  await shot("02-devices-connected");
+
+  // 3. Adding a power meter: it takes over power and cadence from the trainer.
+  await run(`${button("Connect")}.click()`);
+  await until(`document.querySelectorAll(".device-connected").length >= 3`);
+  await sleep(1500);
+  await shot("03-power-meter-added");
+
+  // 4. The developer overlay: raw values, trainer control, physics check.
+  await run(key("Backquote"));
+  await run(slide("Simulator power", 210));
+  await sleep(2500);
+  await shot("04-developer-overlay");
+  await run(key("Backquote"));
+
+  // 5. Pressing Ride: the world loads.
+  await run(`${button("Ride")}.click()`);
+  await sleep(120);
+  await shot("05-loading");
+  await until("window.worldReady === true");
+  await sleep(7000);
+  await shot("06-riding-the-first-metres");
+
+  // 6. Along the stretch.
+  await ride(300, 9);
+  await shot("07-lower-leg");
+  await ride(498, 6);
+  await shot("08-hairpin");
+  await ride(760, 9);
+  await shot("09-upper-leg");
+  // Starting near the top: the rider reaches the end, turns round and descends.
+  await ride(1010, 22);
+  await shot("10-descending");
+
+  // 7. The developer overlay during a ride.
+  await ride(180, 6);
+  await run(key("Backquote"));
+  await sleep(800);
+  await shot("11-riding-with-overlay");
+
+  cdp.close();
+} finally {
+  chrome.kill();
+  await rm(profile, { recursive: true, force: true }).catch(() => {});
+}

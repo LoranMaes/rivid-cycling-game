@@ -10,7 +10,8 @@
     "lint": "cargo clippy --workspace --all-targets -- -D warnings && pnpm --filter client typecheck",
     "world:build": "uv run tools/world/build.py",
     "assets:fetch": "uv run tools/assets/fetch.py",
-    "shots": "pnpm --filter client shots"
+    "shots": "pnpm --filter client shots",
+    "flow": "pnpm --filter client flow"
   },
   "devDependencies": {
     "concurrently": "^10.0.7"

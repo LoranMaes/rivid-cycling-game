@@ -78,17 +78,46 @@ button.primary:hover:not(:disabled) { filter: brightness(1.1); }
   position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); max-width: 34em;
   padding: 14px 18px; text-align: center; color: var(--text); background: rgba(15, 17, 19, 0.8); border-radius: 8px;
 }
+/* The heads-up display: readouts in the corners, charts along the bottom, nothing in the middle. */
 .hud {
-  position: absolute; left: 24px; bottom: 22px; display: flex; align-items: flex-end; gap: 22px;
-  color: #fff; text-shadow: 0 1px 3px rgba(0, 0, 0, 0.75), 0 0 12px rgba(0, 0, 0, 0.35);
-  font-variant-numeric: tabular-nums; pointer-events: none;
+  position: absolute; inset: 0; pointer-events: none; color: #fff;
+  font-variant-numeric: tabular-nums;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.8), 0 0 10px rgba(0, 0, 0, 0.35);
 }
-.hud div { display: grid; }
-.hud dd { font-size: 24px; font-weight: 600; line-height: 1; }
-.hud dt { order: 2; font-size: 11px; letter-spacing: 0.08em; opacity: 0.8; margin-top: 3px; }
-.hud .hud-main dd { font-size: 46px; }
-.ride-hint {
-  position: absolute; right: 20px; bottom: 16px; font-size: 11px; color: rgba(255, 255, 255, 0.6);
-  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.7); pointer-events: none;
-}
+.hud svg { display: block; overflow: visible; }
+.hud-dim { opacity: 0.65; }
+
+.hud-top-left { position: absolute; left: 20px; top: 18px; }
+.hud-map { width: 132px; height: 132px; background: rgba(10, 12, 14, 0.38); border-radius: 10px; }
+.map-route { fill: none; stroke: rgba(255, 255, 255, 0.85); stroke-width: 2.2; stroke-linejoin: round; stroke-linecap: round; }
+.map-rider { fill: var(--accent); stroke: #fff; stroke-width: 1.5; }
+.map-north { fill: rgba(255, 255, 255, 0.7); font-size: 10px; text-anchor: end; }
+
+.hud-totals { position: absolute; right: 22px; top: 18px; display: flex; gap: 22px; text-align: right; }
+.hud-totals dt { font-size: 10px; letter-spacing: 0.1em; text-transform: uppercase; opacity: 0.7; }
+.hud-totals dd { font-size: 19px; font-weight: 600; }
+
+.hud-live { position: absolute; left: 22px; bottom: 20px; display: flex; align-items: flex-end; gap: 20px; }
+.hud-reading { display: grid; justify-items: start; }
+.hud-reading b { font-size: 26px; font-weight: 650; line-height: 1; }
+.hud-reading span { font-size: 11px; letter-spacing: 0.06em; opacity: 0.75; margin-top: 3px; }
+.hud-speed b { font-size: 52px; }
+.hud-power b { color: var(--accent); }
+.hud-heart-rate b { color: #ff7a6b; }
+
+.hud-charts { position: absolute; right: 22px; bottom: 34px; width: min(520px, 42vw); display: grid; gap: 3px; }
+.hud-chart-labels { display: flex; gap: 14px; font-size: 11px; letter-spacing: 0.04em; }
+.hud-chart-labels .hud-dim { margin-left: auto; }
+.label-power { color: var(--accent); }
+.label-heart-rate { color: #ff7a6b; }
+.hud-graph, .hud-profile { width: 100%; height: auto; background: rgba(10, 12, 14, 0.30); border-radius: 6px; }
+.hud-graph { margin-bottom: 6px; }
+.line-power, .line-heart-rate { fill: none; stroke-width: 1.8; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.line-power { stroke: var(--accent); }
+.line-heart-rate { stroke: #ff7a6b; opacity: 0.9; }
+.profile-area { fill: rgba(255, 255, 255, 0.22); }
+.profile-line { fill: none; stroke: rgba(255, 255, 255, 0.9); stroke-width: 1.6; vector-effect: non-scaling-stroke; }
+.profile-marker { stroke: var(--accent); stroke-width: 2; vector-effect: non-scaling-stroke; }
+
+.hud-hint { position: absolute; right: 22px; bottom: 12px; font-size: 10px; opacity: 0.55; }
 .banner { position: relative; z-index: 6; }

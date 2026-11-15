@@ -1,6 +1,9 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { cameraPose } from "../ride/camera";
 import { createGradeSender } from "../ride/gradeSender";
+import { elevationProfile, routeOutline } from "../ride/profile";
+import { createRideStats } from "../ride/stats";
+import { RideHud, type RideHudProps } from "./RideHud";
 import { DEFAULT_RIDE_PARAMS } from "../ride/physics";
 import { createRide } from "../ride/rideLoop";
 import { createRoute } from "../ride/route";
@@ -15,26 +18,18 @@ const DEFAULT_TOTAL_MASS_KG = 83;
 const MAX_PIXEL_RATIO = 1.25;
 const HUD_INTERVAL_MS = 120;
 
-interface Hud {
-  speedKph: number;
-  powerW: number | null;
-  cadenceRpm: number | null;
-  heartRateBpm: number | null;
-  gradePct: number;
-  distanceM: number;
-  frameMs: number;
-}
-
 export interface RideViewProps {
   link: TrainerLink;
   onExit: () => void;
+  /** Metres along the route to start at. For development and screenshots. */
+  startAtM?: number;
 }
 
 /** The world, ridden from the trainer's power. Escape leaves. */
-export function RideView({ link, onExit }: RideViewProps) {
+export function RideView({ link, onExit, startAtM = 0 }: RideViewProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [message, setMessage] = useState<string | null>("Loading the world…");
-  const [hud, setHud] = useState<Hud | null>(null);
+  const [hud, setHud] = useState<RideHudProps | null>(null);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -63,7 +58,10 @@ export function RideView({ link, onExit }: RideViewProps) {
       const world = createWorldView(canvas, data);
       view = world;
       const route = createRoute(data.road, data.info.road.spacingM);
-      const ride = createRide(route, { ...DEFAULT_RIDE_PARAMS, massKg: DEFAULT_TOTAL_MASS_KG });
+      const ride = createRide(route, { ...DEFAULT_RIDE_PARAMS, massKg: DEFAULT_TOTAL_MASS_KG }, startAtM);
+      const stats = createRideStats();
+      const profile = elevationProfile(route, 160);
+      const outline = routeOutline(route, 200);
 
       const resize = (): void =>
         world.resize(window.innerWidth, window.innerHeight, Math.min(window.devicePixelRatio, MAX_PIXEL_RATIO));
@@ -87,6 +85,12 @@ export function RideView({ link, onExit }: RideViewProps) {
         const telemetry = link.telemetry.value;
         ride.advance(dt, telemetry?.powerW ?? null);
 
+        const here = route.at(ride.state.distanceM);
+        stats.update(ride.state.elapsedS, ride.state.distanceM, here.y, {
+          powerW: telemetry?.powerW ?? null,
+          heartRateBpm: telemetry?.heartRateBpm ?? null,
+        });
+
         const pose = cameraPose(route, ride.state);
         world.camera.position.set(...pose.position);
         world.camera.up.set(0, 1, 0);
@@ -107,6 +111,13 @@ export function RideView({ link, onExit }: RideViewProps) {
             heartRateBpm: telemetry?.heartRateBpm ?? null,
             gradePct: ride.state.gradePct,
             distanceM: ride.state.distanceM,
+            direction: ride.state.direction,
+            elevationM: here.y,
+            elapsedS: ride.state.elapsedS,
+            routeLengthM: route.length,
+            stats: stats.snapshot(),
+            profile,
+            outline,
             frameMs,
           });
         }
@@ -122,47 +133,13 @@ export function RideView({ link, onExit }: RideViewProps) {
       for (const cleanup of cleanups) cleanup();
       view?.dispose();
     };
-  }, [link, onExit]);
-
-  const value = (number: number | null, digits = 0): string => (number === null ? "–" : number.toFixed(digits));
+  }, [link, onExit, startAtM]);
 
   return (
     <div class="ride">
       <canvas ref={canvasRef} class="ride-canvas" />
       {message && <p class="ride-message">{message}</p>}
-      {hud && !message && (
-        <>
-          <dl class="hud">
-            <div class="hud-main">
-              <dt>km/h</dt>
-              <dd>{hud.speedKph.toFixed(1)}</dd>
-            </div>
-            <div>
-              <dt>W</dt>
-              <dd>{value(hud.powerW)}</dd>
-            </div>
-            <div>
-              <dt>rpm</dt>
-              <dd>{value(hud.cadenceRpm)}</dd>
-            </div>
-            <div>
-              <dt>bpm</dt>
-              <dd>{value(hud.heartRateBpm)}</dd>
-            </div>
-            <div>
-              <dt>%</dt>
-              <dd>{hud.gradePct.toFixed(1)}</dd>
-            </div>
-            <div>
-              <dt>m</dt>
-              <dd>{hud.distanceM.toFixed(0)}</dd>
-            </div>
-          </dl>
-          <p class="ride-hint">
-            Esc to leave · {hud.frameMs.toFixed(1)} ms per frame ({(1000 / hud.frameMs).toFixed(0)} fps)
-          </p>
-        </>
-      )}
+      {hud && !message && <RideHud {...hud} />}
     </div>
   );
 }

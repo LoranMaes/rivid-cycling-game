@@ -45,6 +45,15 @@ describe("ride", () => {
     expect(state).toMatchObject({ distanceM: 0, speedMps: 0, elapsedS: 0, direction: 1 });
   });
 
+  it("can start part-way along the route", () => {
+    const ride = createRide(straight(1000, 0), params, 400);
+    expect(ride.state.distanceM).toBe(400);
+    run(ride, 2, 1 / 60, 200);
+    expect(ride.state.distanceM).toBeGreaterThan(400);
+    expect(createRide(straight(1000, 0), params, 5000).state.distanceM).toBe(1000);
+    expect(createRide(straight(1000, 0), params, Number.NaN).state.distanceM).toBe(0);
+  });
+
   it("reaches the speed the physics predicts", () => {
     const ride = createRide(straight(5000, 0), params);
     run(ride, 240, 1 / 60, 200);

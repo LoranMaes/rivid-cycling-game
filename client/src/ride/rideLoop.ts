@@ -43,8 +43,16 @@ export interface Ride {
   advance(dtS: number, powerW: number | null): void;
 }
 
-export function createRide(route: Route, params: RideParams): Ride {
-  const state: RideState = { distanceM: 0, speedMps: 0, gradePct: route.at(0).gradePct, elapsedS: 0, direction: 1 };
+/** @param startDistanceM where on the route to begin; out-of-range values are brought onto the route */
+export function createRide(route: Route, params: RideParams, startDistanceM = 0): Ride {
+  const start = Number.isFinite(startDistanceM) ? Math.min(Math.max(startDistanceM, 0), route.length) : 0;
+  const state: RideState = {
+    distanceM: start,
+    speedMps: 0,
+    gradePct: route.at(start).gradePct,
+    elapsedS: 0,
+    direction: 1,
+  };
   let owed = 0;
 
   /** The fastest the rider may go now and still be slow enough for every bend ahead. */

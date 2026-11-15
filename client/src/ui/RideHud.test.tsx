@@ -1,0 +1,117 @@
+import { cleanup, render, screen } from "@testing-library/preact";
+import { afterEach, describe, expect, it } from "vitest";
+import { elevationProfile, routeOutline } from "../ride/profile";
+import { createRoute } from "../ride/route";
+import type { HistoryPoint } from "../ride/stats";
+import { formatDuration, PROFILE_WIDTH, RideHud, type RideHudProps } from "./RideHud";
+
+afterEach(cleanup);
+
+/** 1 km east, climbing 5% from 400 m. */
+const route = (() => {
+  const samples = new Float32Array(1001 * 3);
+  for (let i = 0; i <= 1000; i++) samples.set([i, 400 + i * 0.05, 0], i * 3);
+  return createRoute(samples, 1);
+})();
+
+const history = (count: number): HistoryPoint[] =>
+  Array.from({ length: count }, (_, t) => ({ t, powerW: 180 + t, heartRateBpm: 130 + t / 10 }));
+
+function props(change: Partial<RideHudProps> = {}): RideHudProps {
+  return {
+    speedKph: 14.26,
+    powerW: 212,
+    cadenceRpm: 88,
+    heartRateBpm: 143,
+    gradePct: 6.44,
+    distanceM: 250,
+    direction: 1,
+    elevationM: 412.5,
+    elapsedS: 754,
+    routeLengthM: route.length,
+    stats: { riddenM: 1250, climbedM: 62.4, averagePowerW: 205.6, history: history(60) },
+    profile: elevationProfile(route, 101),
+    outline: routeOutline(route, 101),
+    frameMs: 11.1,
+    ...change,
+  };
+}
+
+const text = (id: string): string => screen.getByTestId(id).textContent ?? "";
+
+describe("formatDuration", () => {
+  it("shows minutes and seconds, and hours once there are any", () => {
+    expect(formatDuration(0)).toBe("0:00");
+    expect(formatDuration(59.9)).toBe("0:59");
+    expect(formatDuration(754)).toBe("12:34");
+    expect(formatDuration(3723)).toBe("1:02:03");
+  });
+});
+
+describe("RideHud", () => {
+  it("shows the live readings with their units", () => {
+    render(<RideHud {...props()} />);
+    expect(text("hud-speed")).toBe("14.3km/h");
+    expect(text("hud-power")).toBe("212W");
+    expect(text("hud-cadence")).toBe("88rpm");
+    expect(text("hud-heart-rate")).toBe("143bpm");
+    expect(text("hud-grade")).toBe("6.4%");
+  });
+
+  it("shows a dash for a reading that is missing", () => {
+    render(<RideHud {...props({ powerW: null, heartRateBpm: null, cadenceRpm: null })} />);
+    expect(text("hud-power")).toBe("–W");
+    expect(text("hud-heart-rate")).toBe("–bpm");
+    expect(text("hud-cadence")).toBe("–rpm");
+  });
+
+  it("shows the totals of the ride", () => {
+    render(<RideHud {...props()} />);
+    expect(text("hud-time")).toBe("12:34");
+    expect(text("hud-ridden")).toBe("1.25 km");
+    expect(text("hud-climbed")).toBe("62 m");
+    expect(text("hud-average-power")).toBe("206 W");
+    expect(text("hud-elevation")).toBe("413 m");
+  });
+
+  it("puts the rider on the elevation profile at their distance", () => {
+    render(<RideHud {...props({ distanceM: 250 })} />);
+    expect(Number(screen.getByTestId("profile-marker").getAttribute("x1"))).toBeCloseTo(PROFILE_WIDTH * 0.25, 3);
+    cleanup();
+    render(<RideHud {...props({ distanceM: 1000 })} />);
+    expect(Number(screen.getByTestId("profile-marker").getAttribute("x1"))).toBeCloseTo(PROFILE_WIDTH, 3);
+  });
+
+  it("says which way the rider is heading on the stretch", () => {
+    render(<RideHud {...props({ direction: 1 })} />);
+    expect(text("hud-direction")).toBe("Climbing");
+    cleanup();
+    render(<RideHud {...props({ direction: -1 })} />);
+    expect(text("hud-direction")).toBe("Descending");
+  });
+
+  it("puts the rider on the map", () => {
+    render(<RideHud {...props({ distanceM: 500 })} />);
+    const dot = screen.getByTestId("map-rider");
+    // The route runs east across the middle of the map; half way along is the centre.
+    expect(Number(dot.getAttribute("cx")) / Number(dot.getAttribute("data-size"))).toBeCloseTo(0.5, 2);
+    expect(Number(dot.getAttribute("cy")) / Number(dot.getAttribute("data-size"))).toBeCloseTo(0.5, 2);
+  });
+
+  it("draws power and heart rate once there is history, and nothing before", () => {
+    render(<RideHud {...props()} />);
+    expect(screen.getByTestId("power-line").getAttribute("d")?.split("L").length).toBe(60);
+    expect(screen.getByTestId("heart-rate-line").getAttribute("d")?.split("L").length).toBe(60);
+    cleanup();
+    render(<RideHud {...props({ stats: { riddenM: 0, climbedM: 0, averagePowerW: null, history: history(1) } })} />);
+    expect(screen.queryByTestId("power-line")).toBeNull();
+    expect(text("hud-average-power")).toBe("– W");
+  });
+
+  it("breaks the line where readings are missing instead of drawing through the gap", () => {
+    const gappy = history(20).map((point, i) => (i >= 8 && i < 12 ? { ...point, powerW: null } : point));
+    render(<RideHud {...props({ stats: { riddenM: 0, climbedM: 0, averagePowerW: 100, history: gappy } })} />);
+    const d = screen.getByTestId("power-line").getAttribute("d") ?? "";
+    expect(d.split("M").length - 1).toBe(2);
+  });
+});

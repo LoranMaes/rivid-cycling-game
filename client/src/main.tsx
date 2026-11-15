@@ -14,5 +14,6 @@ if (new URLSearchParams(location.search).has("world")) {
   // Look-development viewer: the world alone, from a fixed point on the road.
   void import("./world/viewer").then(({ startViewer }) => startViewer(root));
 } else {
-  render(<App link={link} startRiding={new URLSearchParams(location.search).has("ride")} />, root);
+  const params = new URLSearchParams(location.search);
+  render(<App link={link} startRiding={params.has("ride")} startAtM={Number(params.get("s")) || 0} />, root);
 }
