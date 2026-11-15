@@ -30,7 +30,7 @@ function deviceName(state: State, id: string | null): string {
   return state.devices.find((device) => device.id === id)?.name ?? id;
 }
 
-export function DevicesScreen({ link }: { link: TrainerLink }) {
+export function DevicesScreen({ link, onRide }: { link: TrainerLink; onRide?: () => void }) {
   const state = link.state.value;
   const [problem, setProblem] = useState<string | null>(null);
 
@@ -66,6 +66,11 @@ export function DevicesScreen({ link }: { link: TrainerLink }) {
         <button type="button" disabled={state.scanning} onClick={() => run(link.scanDevices())}>
           {state.scanning ? "Scanning…" : "Scan for devices"}
         </button>
+        {onRide && (
+          <button type="button" class="primary" onClick={onRide}>
+            Ride
+          </button>
+        )}
       </header>
 
       {problem && (

@@ -9,4 +9,10 @@ const link = createWsTrainerLink({ url: bridgeUrl });
 
 const root = document.getElementById("app");
 if (!root) throw new Error("index.html has no #app element");
-render(<App link={link} />, root);
+
+if (new URLSearchParams(location.search).has("world")) {
+  // Look-development viewer: the world alone, from a fixed point on the road.
+  void import("./world/viewer").then(({ startViewer }) => startViewer(root));
+} else {
+  render(<App link={link} startRiding={new URLSearchParams(location.search).has("ride")} />, root);
+}

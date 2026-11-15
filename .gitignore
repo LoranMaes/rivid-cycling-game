@@ -2,3 +2,7 @@
 target/
 node_modules/
 dist/
+tools/world/data/
+client/public/world/
+client/public/assets/
+tools/assets/cache/

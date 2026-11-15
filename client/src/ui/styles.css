@@ -67,3 +67,28 @@ select, input[type="number"] {
 .overlay label { display: grid; gap: 4px; }
 .overlay input[type="range"] { width: 100%; accent-color: var(--accent); }
 .overlay .hint { color: var(--dim); }
+
+button.primary { background: var(--accent); border-color: var(--accent); color: #1a1206; font-weight: 600; }
+button.primary:hover:not(:disabled) { filter: brightness(1.1); }
+
+/* The ride: the world fills the screen and the readouts stay small, so the world remains the picture. */
+.ride { position: fixed; inset: 0; background: #000; z-index: 5; }
+.ride-canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.ride-message {
+  position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); max-width: 34em;
+  padding: 14px 18px; text-align: center; color: var(--text); background: rgba(15, 17, 19, 0.8); border-radius: 8px;
+}
+.hud {
+  position: absolute; left: 24px; bottom: 22px; display: flex; align-items: flex-end; gap: 22px;
+  color: #fff; text-shadow: 0 1px 3px rgba(0, 0, 0, 0.75), 0 0 12px rgba(0, 0, 0, 0.35);
+  font-variant-numeric: tabular-nums; pointer-events: none;
+}
+.hud div { display: grid; }
+.hud dd { font-size: 24px; font-weight: 600; line-height: 1; }
+.hud dt { order: 2; font-size: 11px; letter-spacing: 0.08em; opacity: 0.8; margin-top: 3px; }
+.hud .hud-main dd { font-size: 46px; }
+.ride-hint {
+  position: absolute; right: 20px; bottom: 16px; font-size: 11px; color: rgba(255, 255, 255, 0.6);
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.7); pointer-events: none;
+}
+.banner { position: relative; z-index: 6; }

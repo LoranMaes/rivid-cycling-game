@@ -129,6 +129,29 @@ describe("Devices screen", () => {
     expect(screen.getByRole("alert").textContent).toContain("Bluetooth is switched off");
   });
 
+  it("the Ride button opens the ride, and leaving it returns to the devices", () => {
+    const Ride = ({ onExit }: { onExit: () => void }) => (
+      <button type="button" onClick={onExit}>
+        stub ride
+      </button>
+    );
+    render(<App link={createFakeLink(connected)} Ride={Ride} />);
+    fireEvent.click(screen.getByRole("button", { name: "Ride" }));
+    expect(screen.queryByText("Devices")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "stub ride" }));
+    expect(screen.getByText("Devices")).toBeTruthy();
+  });
+
+  it("keeps the ride on screen when the bridge goes away", async () => {
+    const link = createFakeLink(connected);
+    const Ride = () => <p>stub ride</p>;
+    render(<App link={link} Ride={Ride} />);
+    fireEvent.click(screen.getByRole("button", { name: "Ride" }));
+    await act(() => link.setStatus("closed"));
+    expect(screen.getByText("stub ride")).toBeTruthy();
+    expect(screen.getByText("Bridge offline, retrying…")).toBeTruthy();
+  });
+
   it("shows the offline banner when the link is closed", async () => {
     const link = createFakeLink(connected);
     render(<App link={link} />);

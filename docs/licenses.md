@@ -11,7 +11,16 @@ Every texture, model, sky, sound and dataset gets a row here before it is commit
 
 | Asset or dataset | Source | Licence | Attribution required |
 |---|---|---|---|
-| (none yet) | | | |
+| Terrain shape: Copernicus DEM GLO-30, tiles N14 W025 and N15 W025 (Fogo, Cape Verde), mirrored and rescaled | https://copernicus-dem-30m.s3.amazonaws.com | Free for any use, including commercial, with attribution | Yes: "produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved" |
+| Sky: `qwantani_late_afternoon_puresky` (4k HDR) | https://polyhaven.com/a/qwantani_late_afternoon_puresky | CC0 | No |
+| Ground, lava: `dark_rock` (2k) | https://polyhaven.com/a/dark_rock | CC0 | No |
+| Ground, scree: `gray_rocks` (2k) | https://polyhaven.com/a/gray_rocks | CC0 | No |
+| Ground, ash: `moon_01` (2k) | https://polyhaven.com/a/moon_01 | CC0 | No |
+| Ground, cinder: `gravelly_sand` (2k) | https://polyhaven.com/a/gravelly_sand | CC0 | No |
+| Road: `asphalt_02` (2k) | https://polyhaven.com/a/asphalt_02 | CC0 | No |
+
+The Copernicus attribution is also written into `client/public/world/world.json` by the build tool. It must
+be shown in the game's credits before release.
 
 ## Code dependencies
 
@@ -28,7 +37,7 @@ Checked on 2026-11-15 with `cargo metadata` and `pnpm licenses list --prod`.
 `directories` was removed because it pulls in `option-ext` (MPL-2.0, weak copyleft). The config
 folder is now found with a few lines of our own.
 
-**Client, shipped to the browser:** `preact`, `@preact/signals`, `@preact/signals-core`, all MIT.
+**Client, shipped to the browser:** `preact`, `@preact/signals`, `@preact/signals-core`, `three`, all MIT.
 
 Development-only tools (Vite, vitest, TypeScript, testing libraries, `jsonschema`) are not shipped.
 

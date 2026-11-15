@@ -1,7 +1,9 @@
-import { useEffect, useState } from "preact/hooks";
+import type { ComponentType } from "preact";
+import { useCallback, useEffect, useState } from "preact/hooks";
 import type { LinkStatus, TrainerLink } from "../trainer/link";
 import { DevicesScreen } from "./DevicesScreen";
 import { DevOverlay } from "./DevOverlay";
+import { RideView, type RideViewProps } from "./RideView";
 
 const BANNERS: Record<Exclude<LinkStatus, "open">, string> = {
   connecting: "Bridge offline, retrying…",
@@ -9,9 +11,19 @@ const BANNERS: Record<Exclude<LinkStatus, "open">, string> = {
   incompatible: "This bridge version is not supported",
 };
 
-export function App({ link }: { link: TrainerLink }) {
+export interface AppProps {
+  link: TrainerLink;
+  /** The ride screen. Replaceable so tests need no graphics. */
+  Ride?: ComponentType<RideViewProps>;
+  /** Open straight into the ride (the page was loaded with ?ride). */
+  startRiding?: boolean;
+}
+
+export function App({ link, Ride = RideView, startRiding = false }: AppProps) {
   const status = link.status.value;
   const [overlayOpen, setOverlayOpen] = useState(false);
+  const [riding, setRiding] = useState(startRiding);
+  const stopRiding = useCallback(() => setRiding(false), []);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent): void => {
@@ -23,12 +35,16 @@ export function App({ link }: { link: TrainerLink }) {
 
   return (
     <div class="app">
-      {status === "open" ? (
-        <DevicesScreen link={link} />
-      ) : (
+      {/* The world can be ridden without the bridge, at zero power, so the banner sits above it. */}
+      {status !== "open" && (
         <p class="banner" role="status">
           {BANNERS[status]}
         </p>
+      )}
+      {riding ? (
+        <Ride link={link} onExit={stopRiding} />
+      ) : (
+        status === "open" && <DevicesScreen link={link} onRide={() => setRiding(true)} />
       )}
       {overlayOpen && <DevOverlay link={link} />}
     </div>

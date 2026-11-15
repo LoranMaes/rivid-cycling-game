@@ -2,18 +2,24 @@
 
 An indoor cycling game: ride a photorealistic world on a smart trainer. Working title.
 
-This repository currently holds the trainer side: a bridge that talks to the trainer and sensors
-over Bluetooth, and a web client with a Devices screen and a developer overlay. The world comes next.
+This repository holds the trainer side (a bridge that talks to the trainer and sensors over
+Bluetooth) and a web client with a Devices screen, a developer overlay, and the first stretch of
+the world: about 1 km of road on a volcanic island, rideable from the trainer or the simulator.
 
 ## Prerequisites
 
 - [Rust](https://rustup.rs) (stable)
 - Node 22 or newer, and [pnpm](https://pnpm.io)
 - Chrome
+- [uv](https://docs.astral.sh/uv/), to run the Python tools that build the world
 
 ```sh
 pnpm install
+pnpm assets:fetch   # downloads the sky and the scanned materials (about 120 MB, once)
+pnpm world:build    # builds the island from elevation data (about 90 seconds)
 ```
+
+The world and the assets are not in the repository; these two commands rebuild them.
 
 ## Run
 
@@ -22,13 +28,23 @@ pnpm install
 | `pnpm dev:sim` | Starts the bridge with a simulated trainer and heart-rate strap, and opens the client. No hardware needed. |
 | `pnpm dev` | The same with real Bluetooth devices. |
 | `pnpm scan` | Lists the fitness devices in Bluetooth range and exits. Use it to check Bluetooth access. |
+| `pnpm world:build` | Rebuilds the island in `client/public/world/`. |
+| `pnpm assets:fetch` | Downloads and prepares the sky and materials in `client/public/assets/`. |
+| `pnpm shots` | Captures the review viewpoints into `docs/look/`. Needs the dev server running. |
 | `pnpm test` | Runs the Rust and client tests. |
 | `pnpm lint` | Runs clippy and the TypeScript type check. |
 
 The first start compiles the bridge, which takes a minute.
 
-In the client, press the backquote key (`` ` ``) to open the developer overlay: raw sensor values,
-sliders for the ERG target and the gradient, and a physics check.
+In the client, press **Ride** to ride the stretch. Power from the trainer (or the simulator) moves
+you along the road, and the road's gradient is sent back to the trainer. The stretch is ridden up
+and back down. Esc returns to the Devices screen. `http://localhost:5173/?ride` opens the ride directly.
+
+Press the backquote key (`` ` ``) to open the developer overlay: raw sensor values, sliders for the
+ERG target, the gradient and the simulator's power, and a physics check.
+
+`http://localhost:5173/?world&s=300&az=205` shows the world alone from a fixed point, for judging
+the look: `s` is metres along the road, `az` a compass bearing, and the arrow keys move and turn.
 
 On macOS the app that starts the bridge needs Bluetooth permission. See
 [docs/bluetooth-permissions.md](docs/bluetooth-permissions.md).
@@ -40,7 +56,8 @@ On macOS the app that starts the bridge needs Bluetooth permission. See
 | `protocol/` | JSON Schema and example messages for the bridge protocol. The source of truth. |
 | `crates/trainer-core/` | Rust library: Bluetooth, GATT parsing, trainer control, simulator. |
 | `crates/bridge/` | Rust program: a WebSocket server on `127.0.0.1:8765` around `trainer-core`. |
-| `client/` | The game client: Vite, TypeScript, Preact. |
+| `client/` | The game client: Vite, TypeScript, Preact, three.js. |
+| `tools/` | Python tools that build the island and fetch the assets. |
 | `docs/` | Design, plans, protocol description, architecture, licences. |
 
 ## Documents

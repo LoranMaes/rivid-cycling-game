@@ -1,0 +1,149 @@
+import { describe, expect, it } from "vitest";
+import { DEFAULT_RIDE_PARAMS, type RideParams, steadyStateSpeed } from "./physics";
+import { cornerSpeedLimit, createRide } from "./rideLoop";
+import { createRoute, type Route } from "./route";
+
+const params: RideParams = { ...DEFAULT_RIDE_PARAMS, massKg: 83 };
+
+function straight(lengthM: number, gradePct: number): Route {
+  const samples = new Float32Array((lengthM + 1) * 3);
+  for (let i = 0; i <= lengthM; i++) samples.set([i, (i * gradePct) / 100, 0], i * 3);
+  return createRoute(samples, 1);
+}
+
+/** 150 m straight, a half circle of the given radius, then 150 m straight back. Level. */
+function hairpin(radiusM: number): Route {
+  const points: number[] = [];
+  for (let i = 0; i <= 150; i++) points.push(i, 0, 0);
+  const arcLength = Math.round(Math.PI * radiusM);
+  for (let i = 1; i <= arcLength; i++) {
+    const angle = (i / arcLength) * Math.PI;
+    points.push(150 + radiusM * Math.sin(angle), 0, radiusM * (1 - Math.cos(angle)));
+  }
+  for (let i = 1; i <= 150; i++) points.push(150 - i, 0, 2 * radiusM);
+  return createRoute(new Float32Array(points), 1);
+}
+
+function run(ride: ReturnType<typeof createRide>, seconds: number, frameS: number, powerW: number | null): void {
+  for (let t = 0; t < seconds - 1e-9; t += frameS) ride.advance(frameS, powerW);
+}
+
+describe("cornerSpeedLimit", () => {
+  it("caps sideways acceleration at 4 m/s²", () => {
+    expect(cornerSpeedLimit(1 / 14)).toBeCloseTo(Math.sqrt(4 * 14), 6);
+    expect(cornerSpeedLimit(1 / 100)).toBeCloseTo(20, 6);
+  });
+
+  it("does not limit a straight road", () => {
+    expect(cornerSpeedLimit(0)).toBe(Number.POSITIVE_INFINITY);
+  });
+});
+
+describe("ride", () => {
+  it("starts at rest at the beginning of the route", () => {
+    const { state } = createRide(straight(1000, 0), params);
+    expect(state).toMatchObject({ distanceM: 0, speedMps: 0, elapsedS: 0, direction: 1 });
+  });
+
+  it("reaches the speed the physics predicts", () => {
+    const ride = createRide(straight(5000, 0), params);
+    run(ride, 240, 1 / 60, 200);
+    const expected = steadyStateSpeed(200, 0, 0, params);
+    expect(Math.abs(ride.state.speedMps - expected) / expected).toBeLessThan(0.01);
+    expect(ride.state.elapsedS).toBeCloseTo(240, 1);
+  });
+
+  it("covers the same distance whatever the frame rate", () => {
+    const smooth = createRide(straight(5000, 3), params);
+    const choppy = createRide(straight(5000, 3), params);
+    const fast = createRide(straight(5000, 3), params);
+    run(smooth, 60, 1 / 60, 220);
+    run(choppy, 60, 1 / 10, 220);
+    run(fast, 60, 1 / 240, 220);
+    expect(Math.abs(choppy.state.distanceM - smooth.state.distanceM) / smooth.state.distanceM).toBeLessThan(0.01);
+    expect(Math.abs(fast.state.distanceM - smooth.state.distanceM) / smooth.state.distanceM).toBeLessThan(0.01);
+  });
+
+  it("catches up at most a quarter of a second after a long frame", () => {
+    const ride = createRide(straight(5000, 0), params);
+    run(ride, 60, 1 / 60, 200);
+    const before = { ...ride.state };
+    ride.advance(5, 200);
+    expect(ride.state.elapsedS - before.elapsedS).toBeLessThanOrEqual(0.2501);
+    expect(ride.state.distanceM - before.distanceM).toBeLessThan(before.speedMps * 0.3);
+  });
+
+  it("ignores frames with a nonsense duration", () => {
+    const ride = createRide(straight(5000, 0), params);
+    ride.advance(Number.NaN, 200);
+    ride.advance(-1, 200);
+    expect(ride.state).toMatchObject({ distanceM: 0, elapsedS: 0 });
+  });
+
+  it("treats missing power as no power", () => {
+    const ride = createRide(straight(5000, 0), params);
+    run(ride, 60, 1 / 60, 250);
+    const moving = ride.state.speedMps;
+    run(ride, 30, 1 / 60, null);
+    expect(ride.state.speedMps).toBeLessThan(moving * 0.8);
+    expect(Number.isFinite(ride.state.distanceM)).toBe(true);
+  });
+
+  it("reports the gradient of the road under the rider", () => {
+    const ride = createRide(straight(1000, 6.5), params);
+    run(ride, 5, 1 / 60, 200);
+    expect(ride.state.gradePct).toBeCloseTo(6.5, 2);
+  });
+
+  it("slows for a hairpin and never corners faster than the limit", () => {
+    const ride = createRide(hairpin(14), params);
+    const limit = cornerSpeedLimit(1 / 14);
+    let fastestInBend = 0;
+    let fastestOverall = 0;
+    for (let t = 0; t < 60; t += 1 / 60) {
+      ride.advance(1 / 60, 900);
+      fastestOverall = Math.max(fastestOverall, ride.state.speedMps);
+      if (ride.state.distanceM > 152 && ride.state.distanceM < 150 + Math.PI * 14 - 2) {
+        fastestInBend = Math.max(fastestInBend, ride.state.speedMps);
+      }
+    }
+    expect(fastestOverall).toBeGreaterThan(limit * 1.3);
+    expect(fastestInBend).toBeGreaterThan(limit * 0.8);
+    expect(fastestInBend).toBeLessThanOrEqual(limit * 1.01);
+  });
+
+  /** Rides until the rider has turned round `turns` times. Fails the test if that takes over ten minutes. */
+  function rideUntilTurned(ride: ReturnType<typeof createRide>, turns: number): void {
+    let seen = 0;
+    let direction = ride.state.direction;
+    for (let t = 0; t < 600 && seen < turns; t += 1 / 60) {
+      ride.advance(1 / 60, 250);
+      if (ride.state.direction !== direction) {
+        direction = ride.state.direction;
+        seen += 1;
+      }
+    }
+    expect(seen).toBe(turns);
+  }
+
+  it("turns around at the end of the road and rides back", () => {
+    const ride = createRide(straight(200, 0), params);
+    rideUntilTurned(ride, 1);
+    expect(ride.state.direction).toBe(-1);
+    // The turn happens mid-frame, so the rider may already have set off again by a few millimetres.
+    expect(ride.state.distanceM).toBeGreaterThan(199.9);
+    expect(ride.state.speedMps).toBeLessThan(0.5);
+    run(ride, 5, 1 / 60, 250);
+    expect(ride.state.distanceM).toBeLessThan(200);
+    rideUntilTurned(ride, 1);
+    expect(ride.state.direction).toBe(1);
+    expect(ride.state.distanceM).toBeLessThan(0.1);
+  });
+
+  it("feels a climb as a descent on the way back", () => {
+    const ride = createRide(straight(200, 5), params);
+    rideUntilTurned(ride, 1);
+    run(ride, 2, 1 / 60, 250);
+    expect(ride.state.gradePct).toBeCloseTo(-5, 1);
+  });
+});

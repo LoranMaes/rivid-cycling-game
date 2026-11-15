@@ -7,7 +7,10 @@
     "dev:sim": "concurrently -k -n bridge,client -c yellow,cyan \"cargo run -q -p bridge -- --sim --no-ble\" \"pnpm --filter client dev --open\"",
     "scan": "cargo run -q -p bridge -- --scan",
     "test": "cargo test --workspace && pnpm --filter client test",
-    "lint": "cargo clippy --workspace --all-targets -- -D warnings && pnpm --filter client typecheck"
+    "lint": "cargo clippy --workspace --all-targets -- -D warnings && pnpm --filter client typecheck",
+    "world:build": "uv run tools/world/build.py",
+    "assets:fetch": "uv run tools/assets/fetch.py",
+    "shots": "pnpm --filter client shots"
   },
   "devDependencies": {
     "concurrently": "^10.0.7"
