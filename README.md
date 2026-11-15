@@ -75,6 +75,36 @@ the look: `s` is metres along the road, `az` a compass bearing, and the arrow ke
 On macOS the app that starts the bridge needs Bluetooth permission. See
 [docs/bluetooth-permissions.md](docs/bluetooth-permissions.md).
 
+## Website
+
+`site/` is the landing page: a static Astro site with Tailwind CSS v4. It sells Rivid and collects
+early-access sign-ups through Buttondown.
+
+| Command | What it does |
+|---|---|
+| `pnpm site:dev` | Starts the site at `http://localhost:4321` with live reload. |
+| `pnpm site:build` | Builds the static site into `site/dist/`. |
+| `pnpm site:check` | Type check, the pixel-unit check, unit and component tests, and a build. |
+| `pnpm --filter site e2e` | Browser tests at six widths: layout, the sign-up form, no-JavaScript, reduced motion, the phone menu, accessibility and headline contrast. |
+| `pnpm --filter site lighthouse` | Checks the speed budget against a running preview (`pnpm --filter site preview`). |
+| `pnpm --filter client marketing [name]` | Re-renders the site's pictures and loops from the game into `site/src/assets/renders/` and `site/public/media/`. Needs the client dev server, plus a bridge in simulator mode for the ride-display pictures. |
+| `node site/scripts/og.mjs` | Redraws the link-preview picture and the home-screen icon. |
+
+Settings, at build time:
+
+- `PUBLIC_BUTTONDOWN_USERNAME`: the Buttondown account that holds the list. Without it the forms say
+  "Sign-up opens soon" instead of posting.
+- `SITE_URL`: the site's address, for canonical links, the sitemap and link previews. Defaults to
+  `https://rivid.app`, a placeholder.
+
+Before going live, replace `[KBO-NUMBER]` and `[BUSINESS-ADDRESS]` in `site/src/content/site.ts`;
+they show in the footer and on the privacy page.
+
+All copy, prices, the roadmap and the FAQ live in `site/src/content/`; the components hold no text.
+Colours live in `brand/tokens.css` and reach the site as role names (`surface`, `ink`, `accent`, …)
+in `site/src/styles/global.css`. Pixel sizes are only allowed for borders, outlines, shadows and
+filters; `pnpm site:check` fails on any other.
+
 ## Layout
 
 | Path | What it is |
@@ -83,6 +113,8 @@ On macOS the app that starts the bridge needs Bluetooth permission. See
 | `crates/trainer-core/` | Rust library: Bluetooth, GATT parsing, trainer control, simulator. |
 | `crates/bridge/` | Rust program: a WebSocket server on `127.0.0.1:8765` around `trainer-core`. |
 | `client/` | The game client: Vite, TypeScript, Preact, three.js. |
+| `site/` | The website (landing page): Astro and Tailwind. See "Website" below. |
+| `brand/` | Colours and typeface shared by the game and the website (`tokens.css`). |
 | `tools/` | Python tools that build the island and fetch the assets. |
 | `docs/` | Design, plans, protocol description, architecture, licences. |
 

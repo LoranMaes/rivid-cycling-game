@@ -4,6 +4,7 @@
 import type { ImageMetadata } from "astro";
 import climbPoster from "../assets/renders/climb-poster.jpg";
 import closing from "../assets/renders/closing.jpg";
+import heroPortrait from "../assets/renders/hero-portrait.jpg";
 import hero from "../assets/renders/hero.jpg";
 import hudClimb from "../assets/renders/hud-climb.jpg";
 import junction from "../assets/renders/junction.jpg";
@@ -16,6 +17,7 @@ import type { VideoSource } from "../components/ui/LoopVideo.astro";
 
 export const stills = {
   hero,
+  "hero-portrait": heroPortrait,
   world,
   light,
   winding,
@@ -30,6 +32,8 @@ export const stills = {
 export type StillId = keyof typeof stills;
 
 const PHONE = "(max-width: 48rem)";
+/** Matches PORTRAIT in Picture.astro: screens narrower than 3:4 get the portrait hero. */
+const PORTRAIT = "(max-aspect-ratio: 3/4)";
 const AV1 = 'video/mp4; codecs="av01.0.08M.08"';
 const H264 = "video/mp4";
 
@@ -44,7 +48,17 @@ function sources(name: string): VideoSource[] {
 }
 
 export const loops = {
-  hero: { sources: sources("loop-hero"), poster: stills.hero },
+  hero: {
+    sources: [
+      { src: "/media/loop-hero-portrait.av1.mp4", type: AV1, media: PORTRAIT },
+      { src: "/media/loop-hero-portrait.mp4", type: H264, media: PORTRAIT },
+      ...sources("loop-hero"),
+    ],
+    poster: stills.hero,
+    portraitPoster: stills["hero-portrait"],
+  },
   loop: { sources: sources("loop-coast"), poster: stills["loop-poster"] },
   climb: { sources: sources("loop-climb"), poster: stills["climb-poster"] },
 } as const;
+
+export { heroBrightestFrameS } from "./hero-loop";

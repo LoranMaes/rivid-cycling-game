@@ -50,8 +50,8 @@ const gradeText = {
   </div>
 
   <dl class="mt-4 grid grid-cols-2 gap-3 border-t border-line pt-3 text-step-1 font-extrabold tabular-nums">
-    <div class="flex items-baseline gap-1"><dt class="sr-only">Cadence</dt><dd data-hud-field="cadence">{frame.cadence}</dd><span class="text-step--1 font-semibold text-ink-muted">rpm</span></div>
-    <div class="flex items-baseline gap-1"><dt class="sr-only">Speed</dt><dd data-hud-field="speed">{frame.speedKmh.toFixed(1)}</dd><span class="text-step--1 font-semibold text-ink-muted">km/h</span></div>
+    <div><dt class="sr-only">Cadence</dt><dd class="flex items-baseline gap-1"><span data-hud-field="cadence">{frame.cadence}</span><span class="text-step--1 font-semibold text-ink-muted">rpm</span></dd></div>
+    <div><dt class="sr-only">Speed</dt><dd class="flex items-baseline gap-1"><span data-hud-field="speed">{frame.speedKmh.toFixed(1)}</span><span class="text-step--1 font-semibold text-ink-muted">km/h</span></dd></div>
   </dl>
 
   <div class="relative mt-4 h-[3.25rem] text-ink">

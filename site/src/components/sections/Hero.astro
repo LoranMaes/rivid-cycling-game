@@ -18,14 +18,18 @@ const chipIcons = ["bluetooth", "upload"] as const;
     <LoopVideo
       sources={[...loops.hero.sources]}
       poster={loops.hero.poster}
+      portraitPoster={loops.hero.portraitPoster}
+      sizes="(min-aspect-ratio: 16/9) 100vw, 178vh"
+      portraitSizes="(max-aspect-ratio: 9/16) 57vh, 100vw"
       alt={hero.posterAlt}
       when="load"
       priority
+      quality={42}
       class="absolute inset-0 -z-20"
       mediaClass="object-[50%_62%]"
     />
     <div
-      class="absolute inset-0 -z-10 bg-[linear-gradient(180deg,rgb(14_31_43/0.62)_0%,rgb(14_31_43/0.55)_35%,rgb(14_31_43/0.8)_65%,rgb(14_31_43/0.95)_100%)] lg:bg-[linear-gradient(180deg,rgb(14_31_43/0.4)_0%,rgb(14_31_43/0)_20%,rgb(14_31_43/0)_48%,rgb(14_31_43/0.8)_100%),linear-gradient(90deg,rgb(14_31_43/0.8)_0%,rgb(14_31_43/0.5)_40%,rgb(14_31_43/0)_70%)]"
+      class="absolute inset-0 -z-10 bg-[linear-gradient(180deg,rgb(14_31_43/0.62)_0%,rgb(14_31_43/0.55)_35%,rgb(14_31_43/0.8)_65%,rgb(14_31_43/0.95)_100%)] lg:bg-[linear-gradient(180deg,rgb(14_31_43/0.4)_0%,rgb(14_31_43/0.1)_20%,rgb(14_31_43/0.3)_45%,rgb(14_31_43/0.85)_100%),linear-gradient(90deg,rgb(14_31_43/0.82)_0%,rgb(14_31_43/0.6)_45%,rgb(14_31_43/0.25)_64%,rgb(14_31_43/0)_80%)]"
       aria-hidden="true"
     >
     </div>
@@ -49,7 +53,8 @@ const chipIcons = ["bluetooth", "upload"] as const;
           }
         </ul>
       </div>
-      <HudCard class="intro justify-self-start lg:justify-self-end" style="--intro: 4" />
+      <HudCard class="intro hidden justify-self-end lg:block" style="--intro: 4" />
     </div>
   </div>
+  <HudCard class="mx-auto mt-4 lg:hidden" />
 </section>

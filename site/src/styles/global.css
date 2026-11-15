@@ -2,6 +2,20 @@
 @import "@rivid/brand/tokens.css";
 
 /*
+  Archivo, cut down for this page: Latin letters and the page's punctuation, weights 400 to 800 and
+  widths 100 to 125 (from @fontsource-variable/archivo via fontTools: pyftsubset, then
+  varLib.instancer). 47 kB instead of 90 kB.
+*/
+@font-face {
+  font-family: "Archivo Variable";
+  src: url("../assets/fonts/archivo-rivid.woff2") format("woff2");
+  font-weight: 400 800;
+  font-stretch: 100% 125%;
+  font-style: normal;
+  font-display: swap;
+}
+
+/*
   The site's design tokens. Raw colours live in brand/tokens.css (shared with the game); here they
   are given roles, and components only ever use the roles. Tailwind's own palette is switched off
   so a hue can't sneak into a component.
@@ -135,7 +149,6 @@
     from {
       opacity: 0;
       translate: 0 1.25rem;
-      filter: blur(6px);
     }
   }
 

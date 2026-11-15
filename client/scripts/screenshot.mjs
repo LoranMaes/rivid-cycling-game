@@ -80,7 +80,7 @@ function client(url) {
   };
 }
 
-export async function capture(shots) {
+export async function capture(shots, { width = WIDTH, height = HEIGHT } = {}) {
   const profile = await mkdtemp(join(tmpdir(), "world-shots-"));
   const chrome = spawn(
     CHROME,
@@ -92,7 +92,7 @@ export async function capture(shots) {
       "--hide-scrollbars",
       `--remote-debugging-port=${PORT}`,
       `--user-data-dir=${profile}`,
-      `--window-size=${WIDTH},${HEIGHT}`,
+      `--window-size=${width},${height}`,
       "about:blank",
     ],
     { stdio: "ignore" },
@@ -101,7 +101,7 @@ export async function capture(shots) {
     const cdp = client(await connect());
     await cdp.send("Runtime.enable");
     await cdp.send("Page.enable");
-    await cdp.send("Emulation.setDeviceMetricsOverride", { width: WIDTH, height: HEIGHT, deviceScaleFactor: 1, mobile: false });
+    await cdp.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: false });
     for (const [path, query] of shots) {
       cdp.problems.length = 0;
       const url = query.startsWith("http") ? query : `${BASE}?world&still&dpr=${process.env.SHOT_DPR ?? 1}&${query}`;

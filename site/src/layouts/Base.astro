@@ -1,9 +1,8 @@
 ---
 // Every page's frame: metadata for search engines and link previews, structured data, the font,
 // and a skip link. Pages pass extra structured data (offers, FAQ) as `structuredData`.
-import "@fontsource-variable/archivo/wdth.css";
 import "../styles/global.css";
-import archivoLatin from "@fontsource-variable/archivo/files/archivo-latin-wdth-normal.woff2?url";
+import archivo from "../assets/fonts/archivo-rivid.woff2?url";
 import { site } from "../content/site";
 import { jsonLd, organizationLd, websiteLd } from "../lib/seo";
 
@@ -41,7 +40,7 @@ const ld = jsonLd(organizationLd(site), websiteLd(site), ...structuredData);
     <link rel="canonical" href={canonical} />
     {noindex && <meta name="robots" content="noindex" />}
 
-    <link rel="preload" href={archivoLatin} as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href={archivo} as="font" type="font/woff2" crossorigin />
 
     <meta name="theme-color" content={site.themeColor} />
     <meta name="color-scheme" content="dark" />

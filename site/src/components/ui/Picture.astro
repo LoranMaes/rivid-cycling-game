@@ -1,36 +1,59 @@
 ---
 // Responsive pictures: AVIF and WebP at every useful width, so each screen downloads its own size.
+// With `portrait`, screens in portrait get their own picture instead of a narrow, enlarged slice of
+// the landscape one.
 import type { ImageMetadata } from "astro";
-import { Picture as AstroPicture } from "astro:assets";
+import { getImage } from "astro:assets";
 
 interface Props {
   src: ImageMetadata;
   alt: string;
   /** The rendered width at each breakpoint, e.g. "(min-width: 64rem) 50vw, 100vw". */
   sizes: string;
+  /** A picture for screens in portrait (narrower than 3:4). */
+  portrait?: ImageMetadata | undefined;
+  portraitSizes?: string | undefined;
   /** The largest image above the fold: load it first. */
   priority?: boolean;
+  /** Encoder quality, 1–100. Lower suits pictures that sit under a dark scrim. */
+  quality?: number;
   class?: string;
   /** Classes for the inner <img>, e.g. object-fit and position. */
   imgClass?: string;
 }
 
-const { src, alt, sizes, priority = false, class: className, imgClass } = Astro.props;
-const widths = [640, 960, 1280, 1600, 1920, 2560, 3840].filter((w) => w <= src.width);
+const { src, alt, sizes, portrait, portraitSizes = "100vw", priority = false, quality = 68, class: className, imgClass } = Astro.props;
+
+const PORTRAIT = "(max-aspect-ratio: 3/4)";
+const FORMATS = ["avif", "webp"] as const;
+
+const widthsFor = (image: ImageMetadata) => {
+  // Skip a step within 10% of the original's own width: it would cost as much and look the same.
+  const widths = [640, 960, 1280, 1600, 1920, 2560, 3840].filter((w) => w < image.width * 0.9);
+  return [...widths, image.width];
+};
+const srcset = async (image: ImageMetadata, format: "avif" | "webp" | "jpg") =>
+  (await getImage({ src: image, widths: widthsFor(image), format, quality })).srcSet.attribute;
+
+const sources = [
+  ...(portrait ? await Promise.all(FORMATS.map(async (format) => ({ media: PORTRAIT, type: `image/${format}`, srcset: await srcset(portrait, format), sizes: portraitSizes }))) : []),
+  ...(await Promise.all(FORMATS.map(async (format) => ({ media: undefined, type: `image/${format}`, srcset: await srcset(src, format), sizes })))),
+];
+const fallback = await getImage({ src, widths: widthsFor(src), format: "jpg", quality });
 ---
 
-<AstroPicture
-  src={src}
-  alt={alt}
-  sizes={sizes}
-  widths={widths.length > 0 ? widths : [src.width]}
-  formats={["avif", "webp"]}
-  fallbackFormat="jpg"
-  quality={priority ? 72 : 68}
-  loading={priority ? "eager" : "lazy"}
-  fetchpriority={priority ? "high" : "auto"}
-  decoding={priority ? "sync" : "async"}
-  layout="none"
-  pictureAttributes={{ class: className }}
-  class={imgClass}
-/>
+<picture class={className}>
+  {sources.map((source) => <source media={source.media} type={source.type} srcset={source.srcset} sizes={source.sizes} />)}
+  <img
+    src={fallback.src}
+    srcset={fallback.srcSet.attribute}
+    sizes={sizes}
+    alt={alt}
+    width={src.width}
+    height={src.height}
+    loading={priority ? "eager" : "lazy"}
+    fetchpriority={priority ? "high" : "auto"}
+    decoding="async"
+    class={imgClass}
+  />
+</picture>

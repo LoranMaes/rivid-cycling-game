@@ -28,13 +28,17 @@ const only = process.argv[2] ?? "";
 export const STILLS = {
   // The three loop posters stand exactly where their loop starts (fromM + speed × FADE_S), so the
   // clip fades in over its own first frame.
-  hero: "route=loop&s=6200.5&pitch=-2&time=18",
+  // Turned 28° off the road so the low sun sits right of the headline, behind the ride display.
+  hero: "route=loop&s=6200.5&pitch=-3&yaw=-28&time=18",
   "loop-poster": "route=loop&s=340.5&pitch=-2&yaw=8&time=18.3",
   "climb-poster": "route=climb&s=3996.75&pitch=-5&yaw=12&time=17.2",
   world: "route=climb&s=3000&pitch=-3&time=17.5",
   light: "route=climb&s=7200&az=235&pitch=-10&h=2&time=18.2",
   winding: "route=climb&s=4300&az=40&pitch=-12&h=3&time=18",
   closing: "route=loop&s=600&pitch=-1&yaw=25&time=18.8",
+  // Phones show the hero in a tall box, so they get their own portrait picture rather than a
+  // narrow, enlarged slice of the landscape one.
+  "hero-portrait": { query: "route=loop&s=6200.5&pitch=-4&yaw=-12&time=18", width: 1620, height: 2880 },
 };
 
 /** The ride view with its display: name -> where to start and how long to ride first. */
@@ -48,7 +52,13 @@ export const RIDES = {
  * (small, sharp) and H.264 (plays everywhere). Their posters are the 4K stills above.
  */
 export const LOOPS = {
-  "loop-hero": { clip: { query: "route=loop&pitch=-2&time=18", fromM: 6190, speedMps: 7, seconds: 12 }, width: 2560, height: 1440 },
+  "loop-hero": { clip: { query: "route=loop&pitch=-3&yaw=-28&time=18", fromM: 6190, speedMps: 7, seconds: 12 }, width: 2560, height: 1440 },
+  "loop-hero-portrait": {
+    clip: { query: "route=loop&pitch=-4&yaw=-12&time=18", fromM: 6190, speedMps: 7, seconds: 12 },
+    width: 1080,
+    height: 1920,
+    files: [[1080, "", 1800, 3000]],
+  },
   "loop-coast": { clip: { query: "route=loop&pitch=-2&yaw=8&time=18.3", fromM: 330, speedMps: 7, seconds: 10 }, width: 1920, height: 1080 },
   "loop-climb": { clip: { query: "route=climb&pitch=-5&yaw=12&time=17.2", fromM: 3990, speedMps: 4.5, seconds: 10 }, width: 1920, height: 1080 },
 };
@@ -62,15 +72,20 @@ function saveJpeg(png, name) {
 }
 
 async function stills(work) {
-  const shots = Object.entries(STILLS).filter(([name]) => wanted(name));
+  const shots = Object.entries(STILLS)
+    .filter(([name]) => wanted(name))
+    .map(([name, view]) => ({ name, ...(typeof view === "string" ? { query: view, width: 3840, height: 2160 } : view) }));
   if (shots.length === 0) return;
-  process.env.SHOT_WIDTH = "3840";
-  process.env.SHOT_HEIGHT = "2160";
   process.env.SHOT_DPR = "1.5";
   process.env.WORLD_URL = BASE;
   const { capture } = await import("./screenshot.mjs");
-  await capture(shots.map(([name, query]) => [join(work, `${name}.png`), query]));
-  for (const [name] of shots) saveJpeg(join(work, `${name}.png`), name);
+  // One Chrome per picture size.
+  for (const size of new Set(shots.map((shot) => `${shot.width}x${shot.height}`))) {
+    const [width, height] = size.split("x").map(Number);
+    const group = shots.filter((shot) => shot.width === width && shot.height === height);
+    await capture(group.map((shot) => [join(work, `${shot.name}.png`), shot.query]), { width, height });
+  }
+  for (const shot of shots) saveJpeg(join(work, `${shot.name}.png`), shot.name);
 }
 
 async function rides(work) {
@@ -145,7 +160,7 @@ async function rides(work) {
 
 async function loops(work) {
   const clips = Object.entries(LOOPS).filter(([name]) => wanted(name));
-  for (const [name, { clip, width, height }] of clips) {
+  for (const [name, { clip, width, height, files }] of clips) {
     const chrome = await launch({ port: 9337, width, height });
     const frames = join(work, name);
     await mkdir(frames, { recursive: true });
@@ -162,8 +177,9 @@ async function loops(work) {
       execFileSync("ffmpeg", [...input, "-filter_complex", filter, "-map", "[v]", "-c:v", "libsvtav1", "-preset", "4", "-b:v", `${av1Kbps}k`, "-g", "90", "-movflags", "+faststart", "-an", join(MEDIA, `${name}${suffix}.av1.mp4`)]);
       execFileSync("ffmpeg", [...input, "-filter_complex", filter, "-map", "[v]", "-c:v", "libx264", "-preset", "slow", "-b:v", `${h264Kbps}k`, "-maxrate", `${h264Kbps * 1.5}k`, "-bufsize", `${h264Kbps * 3}k`, "-profile:v", "high", "-movflags", "+faststart", "-an", join(MEDIA, `${name}${suffix}.mp4`)]);
     };
-    encode(Math.min(width, 1920), "", 2600, 4200);
-    encode(1280, "-small", 1300, 2200);
+    // [width, file suffix, AV1 kb/s, H.264 kb/s]
+    const outputs = files ?? [[Math.min(width, 1920), "", 2600, 4200], [1280, "-small", 1300, 2200]];
+    for (const [w, suffix, av1, h264] of outputs) encode(w, suffix, av1, h264);
     console.log(`wrote ${name} loops`);
   }
 }

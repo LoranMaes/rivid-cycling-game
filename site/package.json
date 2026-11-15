@@ -7,7 +7,9 @@
     "build": "astro build",
     "preview": "astro preview",
     "test": "vitest run",
-    "check": "astro check && node scripts/check-units.mjs && vitest run && astro build"
+    "check": "astro check && node scripts/check-units.mjs && vitest run && astro build",
+    "e2e": "playwright test",
+    "lighthouse": "node scripts/lighthouse.mjs"
   },
   "dependencies": {
     "@astrojs/sitemap": "^3.7.5",
