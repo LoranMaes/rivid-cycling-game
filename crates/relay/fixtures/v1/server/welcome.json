@@ -1,0 +1,27 @@
+{
+  "v": 1,
+  "type": "welcome",
+  "id": "9b1d04c7",
+  "name": "Loran",
+  "colour": 1,
+  "room": "KM7Q2X",
+  "t": 1794744000000,
+  "riders": [
+    {
+      "id": "5e0c91aa",
+      "name": "Mila",
+      "colour": 0,
+      "state": {
+        "t": 1794743999950,
+        "route": "climb",
+        "distanceM": 1312.25,
+        "direction": 1,
+        "speedMps": 4.6,
+        "powerW": 238,
+        "cadenceRpm": 74,
+        "heartRateBpm": null,
+        "paused": false
+      }
+    }
+  ]
+}

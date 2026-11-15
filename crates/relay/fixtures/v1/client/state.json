@@ -1,0 +1,12 @@
+{
+  "v": 1,
+  "type": "state",
+  "route": "loop",
+  "distanceM": 4210.5,
+  "direction": 1,
+  "speedMps": 9.4,
+  "powerW": 212,
+  "cadenceRpm": 88,
+  "heartRateBpm": 147,
+  "paused": false
+}

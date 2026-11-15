@@ -1,0 +1,1 @@
+{ "v": 1, "type": "signal", "from": "9b1d04c7", "data": { "kind": "offer", "sdp": "v=0\r\no=- 46117317 2 IN IP4 127.0.0.1\r\n" } }

@@ -1,0 +1,14 @@
+{
+  "v": 1,
+  "type": "state",
+  "id": "5e0c91aa",
+  "t": 1794744000050,
+  "route": "climb",
+  "distanceM": 1312.75,
+  "direction": 1,
+  "speedMps": 4.6,
+  "powerW": 240,
+  "cadenceRpm": 75,
+  "heartRateBpm": 151,
+  "paused": false
+}
