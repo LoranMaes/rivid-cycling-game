@@ -1,0 +1,19 @@
+---
+// The mark is a road seen from above: it climbs, swings through a bend, and there is the rider, the
+// one bright point on it. Read as letters, it is the "r" and the dot of the "i". Sized by font size.
+import { site } from "../../content/site";
+
+interface Props {
+  class?: string;
+}
+
+const { class: className } = Astro.props;
+---
+
+<span class:list={["inline-flex items-center gap-[0.4em] font-wide leading-none font-extrabold tracking-[-0.04em]", className]}>
+  <svg viewBox="0 0 100 100" class="size-[1.5em] shrink-0" aria-hidden="true">
+    <path d="M30 86 V52 a22 22 0 0 1 22 -22 h6" fill="none" stroke="currentColor" stroke-width="15" stroke-linecap="round" stroke-linejoin="round" />
+    <circle cx="80" cy="30" r="9" class="fill-accent" />
+  </svg>
+  <span>{site.name}</span>
+</span>

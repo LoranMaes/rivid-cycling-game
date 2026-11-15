@@ -1,0 +1,95 @@
+---
+// The early-access form: one pill holding the address and the button. It is a real form that
+// posts to Buttondown without JavaScript; with JavaScript it stays on the page and reports each
+// state in place. Without a Buttondown username it says sign-up opens soon instead of posting nowhere.
+import { form } from "../../content/form";
+import { site } from "../../content/site";
+import type { FormTag } from "../../content/types";
+import { subscribeUrl } from "../../lib/subscribe";
+import Icon from "./Icon.astro";
+
+interface Props {
+  tag: FormTag;
+  tone?: "glass" | "dark" | "light";
+  /** Overrides the configured Buttondown account; used by tests. */
+  username?: string;
+  class?: string;
+}
+
+const { tag, tone = "dark", username = site.buttondownUsername, class: className } = Astro.props;
+const available = username.length > 0;
+const id = `email-${tag}`;
+if (!available && import.meta.env.DEV) console.warn("PUBLIC_BUTTONDOWN_USERNAME is not set: the early-access forms are disabled.");
+
+const shell = {
+  glass: "border border-ink/20 bg-surface/45 backdrop-blur-xl focus-within:border-ink/45",
+  dark: "border border-line bg-surface-raised focus-within:border-ink/40",
+  light: "border border-paper-line bg-white/60 focus-within:border-paper-ink/40",
+}[tone];
+const ink = tone === "light" ? "text-paper-ink placeholder:text-paper-ink-muted" : "text-ink placeholder:text-ink-muted";
+const quiet = tone === "light" ? "text-paper-ink-muted" : "text-ink-muted";
+---
+
+<form
+  method="post"
+  action={available ? subscribeUrl(username) : undefined}
+  target="_blank"
+  novalidate
+  class:list={["group/form @container w-full max-w-[34rem]", className]}
+  data-email-form={available ? username : undefined}
+  data-state={available ? "idle" : "unavailable"}
+>
+  <input type="hidden" name="tag" value={tag} />
+  <label for={id} class="sr-only">{form.label}</label>
+
+  <div class:list={["flex flex-col gap-2 rounded-[1.75rem] p-1.5 transition-colors @[26rem]:flex-row @[26rem]:items-center @[26rem]:rounded-full group-data-[state=success]/form:hidden", shell]}>
+    <span class:list={["hidden ps-3 text-step-1 @[26rem]:block", quiet]} aria-hidden="true"><Icon name="mail" /></span>
+    <input
+      id={id}
+      type="email"
+      name="email"
+      autocomplete="email"
+      inputmode="email"
+      spellcheck="false"
+      required
+      placeholder={form.placeholder}
+      disabled={!available}
+      aria-describedby={`${id}-status`}
+      class:list={["min-w-0 flex-1 rounded-full bg-transparent px-4 py-3 text-step-0 outline-none @[26rem]:px-2", ink]}
+    />
+    <button
+      type="submit"
+      disabled={!available}
+      class="group/submit inline-flex items-center justify-center gap-[0.6em] rounded-full bg-accent py-[0.4em] ps-[1.4em] pe-[0.4em] text-step-0 font-semibold whitespace-nowrap text-accent-ink transition-[background-color,transform] duration-200 ease-out-soft hover:bg-accent-hover active:scale-[0.98] disabled:opacity-50 aria-busy:cursor-progress"
+    >
+      <span data-label>{form.submit}</span>
+      <span class="grid size-[2.1em] place-items-center rounded-full bg-accent-ink text-accent transition-transform duration-300 ease-out-soft group-hover/submit:translate-x-[0.12em] group-aria-busy/submit:animate-pulse">
+        <Icon name="arrow-right" />
+      </span>
+    </button>
+  </div>
+
+  <p
+    id={`${id}-status`}
+    aria-live="polite"
+    class:list={[
+      "min-h-[1.45em] pt-3 ps-2 text-step--1",
+      "group-data-[state=invalid]/form:text-alert group-data-[state=error]/form:text-alert",
+      "group-data-[state=success]/form:rounded-[1.5rem] group-data-[state=success]/form:bg-accent group-data-[state=success]/form:p-5 group-data-[state=success]/form:text-step-0 group-data-[state=success]/form:font-semibold group-data-[state=success]/form:text-accent-ink",
+      quiet,
+    ]}
+    data-status
+  >
+    {available ? "" : form.messages.unavailable}
+  </p>
+
+  <p class:list={["ps-2 text-step--1 group-data-[state=success]/form:hidden", quiet]}>
+    {form.privacy}
+    <a href="/privacy" class="underline decoration-current/40 underline-offset-[0.25em] hover:decoration-accent">{form.privacyLink}</a>
+  </p>
+</form>
+
+<script>
+  import { mountEmailForms } from "../../scripts/email-form";
+  mountEmailForms();
+</script>
