@@ -2,6 +2,7 @@
 #![allow(dead_code)]
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::time::Duration;
 
 use async_trait::async_trait;
@@ -11,30 +12,50 @@ use trainer_core::config::HubConfig;
 use trainer_core::hub::{Hub, HubEvent, Transports};
 use trainer_core::sim::SimTransport;
 use trainer_core::transport::{DeviceInfo, DeviceLink, Notification, Transport, TransportError};
-use trainer_core::wire::{Device, DeviceKind, DeviceStatus, State, Telemetry};
+use trainer_core::wire::{Device, DeviceKind, DeviceStatus, ServiceKind, State, Telemetry};
 use uuid::Uuid;
 
 pub const BLE_TRAINER_ID: &str = "ble-trainer";
 pub const BLE_HRM_ID: &str = "ble-hrm";
+pub const BLE_POWER_METER_ID: &str = "ble-powermeter";
 
 /// A stand-in for real Bluetooth: the simulator's devices under `ble-` ids and kind `Ble`.
 pub struct FakeBle {
     sim: Arc<SimTransport>,
+    /// Services the trainer claims on top of FTMS, as real trainers often do.
+    trainer_extra: Vec<ServiceKind>,
+    /// When set, subscribing to anything fails, as if the device dropped out during setup.
+    pub fail_subscribe: AtomicBool,
+    /// How many times a link was told to disconnect.
+    pub disconnects: Arc<AtomicU32>,
 }
 
 impl FakeBle {
     /// Returns the fake adapter and the simulator behind it, for driving link loss and input.
     pub fn new() -> (Arc<Self>, Arc<SimTransport>) {
-        let sim = SimTransport::new();
-        (Arc::new(Self { sim: sim.clone() }), sim)
+        Self::with_trainer_services(Vec::new())
     }
-}
 
-fn as_ble(mut info: DeviceInfo) -> DeviceInfo {
-    info.id = info.id.replace("sim:", "ble-");
-    info.kind = DeviceKind::Ble;
-    info.rssi = Some(-60);
-    info
+    pub fn with_trainer_services(trainer_extra: Vec<ServiceKind>) -> (Arc<Self>, Arc<SimTransport>) {
+        let sim = SimTransport::new();
+        let fake = Self {
+            sim: sim.clone(),
+            trainer_extra,
+            fail_subscribe: AtomicBool::new(false),
+            disconnects: Arc::new(AtomicU32::new(0)),
+        };
+        (Arc::new(fake), sim)
+    }
+
+    fn as_ble(&self, mut info: DeviceInfo) -> DeviceInfo {
+        info.id = info.id.replace("sim:", "ble-");
+        info.kind = DeviceKind::Ble;
+        info.rssi = Some(-60);
+        if info.id == BLE_TRAINER_ID {
+            info.services.extend(self.trainer_extra.iter().copied());
+        }
+        info
+    }
 }
 
 #[async_trait]
@@ -43,7 +64,7 @@ impl Transport for FakeBle {
         let (tx, mut rx) = mpsc::channel(8);
         self.sim.scan(duration, tx).await?;
         while let Some(info) = rx.recv().await {
-            let _ = found.send(as_ble(info)).await;
+            let _ = found.send(self.as_ble(info)).await;
         }
         tokio::time::sleep(duration).await;
         Ok(())
@@ -51,18 +72,26 @@ impl Transport for FakeBle {
 
     async fn connect(&self, device_id: &str) -> Result<Arc<dyn DeviceLink>, TransportError> {
         let inner = self.sim.connect(&device_id.replace("ble-", "sim:")).await?;
-        Ok(Arc::new(FakeLink { inner }))
+        Ok(Arc::new(FakeLink {
+            info: self.as_ble(inner.info()),
+            inner,
+            fail_subscribe: self.fail_subscribe.load(Ordering::SeqCst),
+            disconnects: self.disconnects.clone(),
+        }))
     }
 }
 
 struct FakeLink {
     inner: Arc<dyn DeviceLink>,
+    info: DeviceInfo,
+    fail_subscribe: bool,
+    disconnects: Arc<AtomicU32>,
 }
 
 #[async_trait]
 impl DeviceLink for FakeLink {
     fn info(&self) -> DeviceInfo {
-        as_ble(self.inner.info())
+        self.info.clone()
     }
     async fn read(&self, characteristic: Uuid) -> Result<Vec<u8>, TransportError> {
         self.inner.read(characteristic).await
@@ -71,14 +100,23 @@ impl DeviceLink for FakeLink {
         self.inner.write(characteristic, value).await
     }
     async fn subscribe(&self, characteristic: Uuid) -> Result<(), TransportError> {
+        if self.fail_subscribe {
+            return Err(TransportError::Failed("the device stopped answering".into()));
+        }
         self.inner.subscribe(characteristic).await
     }
     fn notifications(&self) -> broadcast::Receiver<Notification> {
         self.inner.notifications()
     }
     async fn disconnect(&self) {
+        self.disconnects.fetch_add(1, Ordering::SeqCst);
         self.inner.disconnect().await
     }
+}
+
+/// A hub on a given fake adapter, with simulator mode off.
+pub fn hub_on(fake: Arc<FakeBle>, config: HubConfig) -> Hub {
+    Hub::spawn(config, Transports { ble: Some(fake), sim: SimTransport::new() })
 }
 
 /// A hub in simulator mode with no Bluetooth adapter.

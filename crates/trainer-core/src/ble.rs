@@ -193,9 +193,13 @@ impl Transport for BleTransport {
 
     async fn connect(&self, device_id: &str) -> Result<Arc<dyn DeviceLink>, TransportError> {
         let peripheral = self.find(device_id).await?;
-        peripheral.connect_with_timeout(CONNECT_TIMEOUT).await.map_err(transport_error)?;
+        if let Err(error) = peripheral.connect_with_timeout(CONNECT_TIMEOUT).await {
+            // Giving up on our side does not cancel the system's own pending connection.
+            hang_up(&peripheral).await;
+            return Err(transport_error(error));
+        }
         if let Err(error) = peripheral.discover_services_with_timeout(DISCOVER_TIMEOUT).await {
-            let _ = peripheral.disconnect().await;
+            hang_up(&peripheral).await;
             return Err(transport_error(error));
         }
 
@@ -216,12 +220,23 @@ impl Transport for BleTransport {
             characteristics.entry(characteristic.uuid).or_insert(characteristic);
         }
 
-        let values = peripheral.notifications().await.map_err(transport_error)?;
-        let events = self.adapter.events().await.map_err(transport_error)?;
+        let streams = async { Ok((peripheral.notifications().await?, self.adapter.events().await?)) };
+        let (values, events) = match streams.await {
+            Ok(streams) => streams,
+            Err(error) => {
+                hang_up(&peripheral).await;
+                return Err(transport_error(error));
+            }
+        };
         let sender = Arc::new(Mutex::new(Some(broadcast::channel(256).0)));
         let pump = tokio::spawn(pump(values, events, peripheral.id(), sender.clone())).abort_handle();
         Ok(Arc::new(BleLink { peripheral, info, characteristics, sender, pump }))
     }
+}
+
+/// Disconnects without waiting for long: a device that has gone away may never answer.
+async fn hang_up(peripheral: &Peripheral) {
+    let _ = tokio::time::timeout(Duration::from_secs(3), peripheral.disconnect()).await;
 }
 
 type SharedSender = Arc<Mutex<Option<broadcast::Sender<Notification>>>>;
@@ -314,7 +329,7 @@ impl DeviceLink for BleLink {
     async fn disconnect(&self) {
         self.pump.abort();
         take_sender(&self.sender);
-        let _ = self.peripheral.disconnect().await;
+        hang_up(&self.peripheral).await;
     }
 }
 

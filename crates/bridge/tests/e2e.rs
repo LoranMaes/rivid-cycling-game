@@ -248,6 +248,25 @@ async fn simulator_input_reaches_the_simulator() {
     assert_eq!(bridge.sim.trainer_snapshot().power_w, 240.0);
 }
 
+#[tokio::test]
+async fn commands_reach_the_trainer_in_the_order_they_were_sent() {
+    let bridge = start().await;
+    let mut client = Client::ready(&bridge.url).await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    // A burst in one go: whatever the scheduling, the last one sent must be the one that stands.
+    for round in 0..5 {
+        for grade in 0..40 {
+            let id = format!("r{round}g{grade}");
+            client
+                .send(json!({"v": 1, "type": "setSimulation", "id": id, "gradePct": grade, "windMps": 0.0, "crr": 0.004, "cda": 0.32}))
+                .await;
+        }
+        assert_eq!(client.reply_to(&format!("r{round}g39")).await["type"], "ack");
+        tokio::time::sleep(Duration::from_millis(150)).await;
+        assert_eq!(bridge.hub.state().control.simulation.map(|s| s.grade_pct), Some(39.0), "round {round}");
+    }
+}
+
 async fn handshake_with_origin(url: &str, origin: Option<&str>) -> Result<(), WsError> {
     let mut request = url.into_client_request().unwrap();
     if let Some(origin) = origin {

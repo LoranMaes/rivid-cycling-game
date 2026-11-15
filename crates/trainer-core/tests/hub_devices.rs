@@ -8,6 +8,7 @@ use common::*;
 use trainer_core::config::{HubConfig, RememberedDevice};
 use trainer_core::hub::{HubError, HubEvent, Request};
 use trainer_core::sim::{SIM_HRM_ID, SIM_POWER_METER_ID, SIM_TRAINER_ID};
+use std::sync::atomic::Ordering;
 use trainer_core::wire::{DeviceKind, DeviceStatus, Metric, ServiceKind};
 
 fn connect(id: &str) -> Request {
@@ -241,4 +242,32 @@ async fn state_events_follow_every_change() {
     let events = drain(&mut rx);
     let last_state = events.iter().rev().find_map(|e| if let HubEvent::State(s) = e { Some(s) } else { None });
     assert_eq!(last_state, Some(&hub.state()));
+}
+
+#[tokio::test(start_paused = true)]
+async fn pedals_supply_power_and_cadence_even_when_the_trainer_offers_them_too() {
+    // Real trainers often expose Cycling Power and Speed and Cadence next to FTMS.
+    let (fake, _backing) = FakeBle::with_trainer_services(vec![ServiceKind::CyclingPower, ServiceKind::Csc]);
+    let hub = hub_on(fake, HubConfig::default());
+    hub.request(connect(BLE_TRAINER_ID)).await.unwrap();
+    let alone = hub.state().sources;
+    assert_eq!(alone.power.as_deref(), Some(BLE_TRAINER_ID));
+
+    hub.request(connect(BLE_POWER_METER_ID)).await.unwrap();
+    let sources = hub.state().sources;
+    assert_eq!(sources.power.as_deref(), Some(BLE_POWER_METER_ID));
+    assert_eq!(sources.cadence.as_deref(), Some(BLE_POWER_METER_ID));
+    assert_eq!(sources.control.as_deref(), Some(BLE_TRAINER_ID));
+    assert_eq!(sources.speed.as_deref(), Some(BLE_TRAINER_ID));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_device_that_fails_during_setup_is_disconnected_again() {
+    let (fake, _backing) = FakeBle::new();
+    fake.fail_subscribe.store(true, Ordering::SeqCst);
+    let hub = hub_on(fake.clone(), HubConfig::default());
+    assert!(hub.request(connect(BLE_HRM_ID)).await.is_err());
+    wait(0.1).await;
+    assert_eq!(fake.disconnects.load(Ordering::SeqCst), 1, "the half-open link must be closed");
+    assert!(hub.state().devices.iter().all(|d| d.status != DeviceStatus::Connected));
 }

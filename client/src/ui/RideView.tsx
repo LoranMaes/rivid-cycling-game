@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { cameraPose } from "../ride/camera";
+import { createGradeSender } from "../ride/gradeSender";
 import { DEFAULT_RIDE_PARAMS } from "../ride/physics";
 import { createRide } from "../ride/rideLoop";
 import { createRoute } from "../ride/route";
@@ -7,12 +8,9 @@ import type { TrainerLink } from "../trainer/link";
 import { loadWorld } from "../world/loadWorld";
 import { createWorldView, type WorldView } from "../world/scene";
 import "../world/viewer"; // for the window.worldReady declaration
-import { latestThrottle } from "./throttle";
 
 /** Rider plus bike, until the profile screen exists. */
 const DEFAULT_TOTAL_MASS_KG = 83;
-/** The trainer is told the gradient at most this often. */
-const GRADE_INTERVAL_MS = 1000;
 /** Render at most this many pixels per CSS pixel; full Retina resolution costs more than it shows. */
 const MAX_PIXEL_RATIO = 1.25;
 const HUD_INTERVAL_MS = 120;
@@ -74,12 +72,7 @@ export function RideView({ link, onExit }: RideViewProps) {
       resize();
 
       // The road's gradient goes to the trainer, so resistance follows the terrain.
-      const sendGrade = latestThrottle(
-        (gradePct: number) =>
-          link.setSimulation({ gradePct, windMps: 0, crr: DEFAULT_RIDE_PARAMS.crr, cda: DEFAULT_RIDE_PARAMS.cda }),
-        GRADE_INTERVAL_MS,
-      );
-      let sentGrade = Number.NaN;
+      const sendGrade = createGradeSender(link);
 
       let last = performance.now();
       let hudAt = 0;
@@ -103,11 +96,7 @@ export function RideView({ link, onExit }: RideViewProps) {
         frames += 1;
         if (frames === 3) window.worldReady = true; // lets the screenshot script know the ride is drawn
 
-        const grade = Math.round(ride.state.gradePct * 10) / 10;
-        if (grade !== sentGrade && link.status.value === "open" && link.state.value?.sources.control) {
-          sentGrade = grade;
-          sendGrade(grade);
-        }
+        sendGrade(ride.state.gradePct);
 
         if (now - hudAt > HUD_INTERVAL_MS) {
           hudAt = now;

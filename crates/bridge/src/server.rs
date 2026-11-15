@@ -182,9 +182,16 @@ fn handle_text(text: &str, hub: &Hub, greeted: &mut bool, replies: &mpsc::Sender
         }
         Err(problem) => return Step::Send(error(Some(id), ErrorCode::BadRequest, problem)),
     };
-    let (hub, replies) = (hub.clone(), replies.clone());
+    // Hand the request over here, in arrival order; only the wait for its outcome runs elsewhere.
+    // Otherwise two commands read together could reach the hub the wrong way round.
+    let outcome = hub.enqueue(request);
+    let replies = replies.clone();
     tokio::spawn(async move {
-        let reply = match hub.request(request).await {
+        let result = match outcome {
+            Ok(answer) => Hub::answer(answer).await,
+            Err(problem) => Err(problem),
+        };
+        let reply = match result {
             Ok(()) => ServerMessage::Ack { reply_to: id },
             Err(problem) => error(Some(id), problem.code(), problem.to_string()),
         };

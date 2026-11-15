@@ -91,6 +91,17 @@ pub(super) struct Setup {
 /// Connects and subscribes to everything the hub reads from the device's services.
 pub(super) async fn connect_and_setup(transport: &dyn Transport, device_id: &str) -> Result<Setup, TransportError> {
     let link = transport.connect(device_id).await?;
+    match setup(link.clone()).await {
+        Ok(setup) => Ok(setup),
+        Err(error) => {
+            // Left connected, the device would stop advertising and could not be found again.
+            link.disconnect().await;
+            Err(error)
+        }
+    }
+}
+
+async fn setup(link: Arc<dyn DeviceLink>) -> Result<Setup, TransportError> {
     let info = link.info();
     // Listen before subscribing so no early value is missed.
     let notifications = link.notifications();

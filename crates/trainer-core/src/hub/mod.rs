@@ -159,11 +159,22 @@ impl Hub {
 
     /// Resolves once the request has taken effect, so `state()` already reflects it.
     pub async fn request(&self, request: Request) -> Result<(), HubError> {
+        Self::answer(self.enqueue(request)?).await
+    }
+
+    /// Hands a request to the hub at once and returns what to wait on for the outcome.
+    /// Requests take effect in the order they are enqueued, whoever awaits them and when.
+    pub fn enqueue(&self, request: Request) -> Result<oneshot::Receiver<Result<(), HubError>>, HubError> {
         let (reply, answer) = oneshot::channel();
-        self.tx
-            .send(Msg::Request(request, reply))
-            .await
-            .map_err(|_| HubError::Internal("the hub has stopped".into()))?;
+        self.tx.try_send(Msg::Request(request, reply)).map_err(|error| match error {
+            mpsc::error::TrySendError::Full(_) => HubError::Internal("the hub is busy".into()),
+            mpsc::error::TrySendError::Closed(_) => HubError::Internal("the hub has stopped".into()),
+        })?;
+        Ok(answer)
+    }
+
+    /// Waits for the outcome of an enqueued request.
+    pub async fn answer(answer: oneshot::Receiver<Result<(), HubError>>) -> Result<(), HubError> {
         answer.await.map_err(|_| HubError::Internal("the hub dropped the request".into()))?
     }
 
@@ -549,8 +560,12 @@ impl Actor {
                 }
             }
             Err(error) if live => {
-                // The trainer said no: what it last confirmed is still what it is doing.
-                self.control.desired = self.control.applied;
+                // The trainer said no: what it last confirmed is still what it is doing. A newer
+                // target that is already waiting stays, and so does one that merely got no answer:
+                // it is still what the rider wants, and a reconnect should bring it back.
+                if self.control.desired == Some(target) && *error != HubError::Timeout {
+                    self.control.desired = self.control.applied;
+                }
                 if *error == HubError::ControlDenied {
                     self.control.granted = false;
                 }
@@ -702,9 +717,22 @@ impl Actor {
         {
             return Some(entry);
         }
-        priority
-            .iter()
-            .find_map(|kind| self.devices.iter().find(|entry| offers(entry, std::slice::from_ref(kind))))
+        let best = |dedicated_only: bool| {
+            priority.iter().find_map(|kind| {
+                self.devices.iter().find(|entry| {
+                    offers(entry, std::slice::from_ref(kind))
+                        && !(dedicated_only && entry.info.services.contains(&crate::wire::ServiceKind::Ftms))
+                })
+            })
+        };
+        // Trainers often expose power and cadence services of their own. Pedals and cadence
+        // sensors measure at the rider, so they come first whatever the trainer also offers.
+        if matches!(metric, Metric::Power | Metric::Cadence)
+            && let Some(entry) = best(true)
+        {
+            return Some(entry);
+        }
+        best(false)
     }
 
     fn sources(&self) -> Sources {

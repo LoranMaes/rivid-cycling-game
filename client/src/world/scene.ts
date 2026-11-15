@@ -291,12 +291,21 @@ export function createWorldView(canvas: HTMLCanvasElement, data: WorldData, look
       camera.updateProjectionMatrix();
     },
     dispose() {
+      // Everything on the GPU, then the context itself: each ride starts with a new canvas, and
+      // the browser only allows a handful of live contexts.
       composer.dispose();
+      bloom.dispose();
       target.dispose();
       shadowTarget.dispose();
-      terrainGeometry.dispose();
-      road.geometry.dispose();
+      shadowDepth.dispose();
+      depthOnly.dispose();
+      for (const mesh of [skyMesh, seaMesh, terrain, road]) {
+        mesh.geometry.dispose();
+        mesh.material.dispose();
+      }
+      for (const texture of Object.values(textures)) texture.dispose();
       renderer.dispose();
+      renderer.forceContextLoss();
     },
   };
 }

@@ -246,3 +246,38 @@ async fn remembered_devices_without_an_adapter_are_listed_as_not_connected() {
     let hub = Hub::spawn(remembered_strap(), Transports { ble: None, sim: SimTransport::new() });
     assert_eq!(status(&hub, BLE_HRM_ID), DeviceStatus::Discovered);
 }
+
+#[tokio::test(start_paused = true)]
+async fn a_failed_command_does_not_erase_a_newer_target() {
+    let (hub, sim) = ready_hub().await;
+    sim.set_control_silent(true);
+    let first = tokio::spawn({
+        let hub = hub.clone();
+        async move { hub.request(simulation(3.0)).await }
+    });
+    wait(0.5).await;
+    let second = tokio::spawn({
+        let hub = hub.clone();
+        async move { hub.request(simulation(7.0)).await }
+    });
+    wait(1.0).await;
+    sim.set_control_silent(false);
+    assert_eq!(first.await.unwrap(), Err(HubError::Timeout));
+    second.await.unwrap().unwrap();
+    assert_eq!(sim_grade(&sim), Some(7.0));
+
+    sim.drop_link(SIM_TRAINER_ID);
+    wait(3.0).await;
+    assert_eq!(sim_grade(&sim), Some(7.0), "the newer target is the one resent after a reconnect");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_target_that_timed_out_is_still_resent_after_a_reconnect() {
+    let (hub, sim) = ready_hub().await;
+    sim.set_control_silent(true);
+    assert_eq!(hub.request(simulation(4.0)).await, Err(HubError::Timeout));
+    sim.set_control_silent(false);
+    sim.drop_link(SIM_TRAINER_ID);
+    wait(3.0).await;
+    assert_eq!(sim_grade(&sim), Some(4.0));
+}
