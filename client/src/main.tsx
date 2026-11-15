@@ -11,7 +11,13 @@ const link = createWsTrainerLink({ url: bridgeUrl });
 const root = document.getElementById("app");
 if (!root) throw new Error("index.html has no #app element");
 
-if (new URLSearchParams(location.search).has("world")) {
+// Pages for looking at one modelled thing by itself: /?preview=cockpit opens world/previews/cockpit.ts.
+const previews = import.meta.glob<{ start: (root: HTMLElement) => void | Promise<void> }>("./world/previews/*.ts");
+const preview = previews[`./world/previews/${new URLSearchParams(location.search).get("preview")}.ts`];
+
+if (preview) {
+  void preview().then(({ start }) => start(root));
+} else if (new URLSearchParams(location.search).has("world")) {
   // Look-development viewer: the world alone, from a fixed point on the road.
   void import("./world/viewer").then(({ startViewer }) => startViewer(root));
 } else {
