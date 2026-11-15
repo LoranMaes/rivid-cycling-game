@@ -13,8 +13,9 @@ Still open:
 - Rocks only exist within about 115 m of the road. Beyond that the ground is texture on smooth shapes.
 - The sky is clear with little cloud.
 - Looking towards the sun, the far ground is pale with haze.
-- Frame time on the M3 Pro with the rocks in, GPU made to finish each frame: about 18.5 ms at 2268x1473.
-  The ride renders at 1.25x CSS pixels (1890x1228), which works out near 13 ms, about 75 frames a second.
+- Frame time on the M3 Pro after the polish pass, GPU made to finish each frame: 15 ms at the ride's
+  resolution (1890x1228, 1.25x CSS pixels), about 66 frames a second. That is above 60 with little to
+  spare; the ground shader is the cost.
 
 ## Code, from the whole-branch review of 2026-11-15
 
