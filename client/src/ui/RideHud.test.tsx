@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/preact";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/preact";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { elevationProfile, routeOutline } from "../ride/profile";
 import { createRoute } from "../ride/route";
@@ -219,6 +219,25 @@ describe("gradeColour", () => {
       expect(onChoose).toHaveBeenLastCalledWith(true);
       fireEvent.keyDown(window, { code: "ArrowLeft" });
       expect(onChoose).toHaveBeenLastCalledWith(false);
+    });
+
+    it("fades out once the junction is passed rather than vanishing, and no longer takes an answer", () => {
+      vi.useFakeTimers();
+      try {
+        const onChoose = vi.fn();
+        const view = render(<RideHud {...props({ junction: { ...junction, taking: true }, onChoose })} />);
+        view.rerender(<RideHud {...props({ junction: null, onChoose })} />);
+        const leaving = screen.getByRole("radiogroup", { hidden: true });
+        expect(leaving.classList.contains("leaving")).toBe(true);
+        // Still showing what was chosen, on its way out.
+        expect(leaving.querySelectorAll('[aria-checked="true"]')[0]?.textContent).toContain("Volcano climb");
+        fireEvent.keyDown(window, { code: "ArrowLeft" });
+        expect(onChoose).not.toHaveBeenCalled();
+        act(() => void vi.advanceTimersByTime(600));
+        expect(screen.queryByRole("radiogroup", { hidden: true })).toBeNull();
+      } finally {
+        vi.useRealTimers();
+      }
     });
 
     it("leaves the arrow keys alone away from junctions", () => {

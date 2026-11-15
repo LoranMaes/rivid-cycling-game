@@ -20,10 +20,10 @@ const HEIGHT = Number(process.env.SHOT_HEIGHT ?? 1080);
 export const VIEWPOINTS = {
   "01-coastal-loop": "route=loop&s=600&pitch=-3&time=16.6",
   "02-junction": "route=loop&s=6660&pitch=-5&time=16.6",
-  "03-climbing-at-midday": "route=climb&s=3000&pitch=-3&time=12.5",
-  "04-hairpin": "route=climb&s=4035&pitch=-5&time=16.6",
-  "05-out-to-sea": "route=climb&s=6000&az=215&pitch=-8&time=16.6",
-  "06-crater-rim-in-the-morning": "route=climb&s=8440&pitch=-2&time=8",
+  "03-climbing-at-midday": "route=climb&s=3033&pitch=-3&time=12.5",
+  "04-hairpin": "route=climb&s=4068&pitch=-5&time=16.6",
+  "05-out-to-sea": "route=climb&s=6033&az=215&pitch=-8&time=16.6",
+  "06-crater-rim-in-the-morning": "route=climb&s=8473&pitch=-2&time=8",
   "07-sunset-on-the-coast": "route=loop&s=600&az=262&pitch=2&time=19",
 };
 

@@ -86,6 +86,12 @@ CLIMB_TOP_M = 600.0  # the southern crater rim; the climb aims for the nearest g
 CLIMB_CORRIDOR_M = 430.0  # how far a traverse runs to either side before it turns back
 CLIMB_MAX_LENGTH_M = 15000.0
 HAIRPIN_RADIUS_M = 14.0
+# Leaving the loop, the climb bends away gently: its bend tightens from nothing over JUNCTION_EASE_M
+# to no tighter than JUNCTION_RADIUS_M, for the first JUNCTION_LENGTH_M. A rider turning off at
+# speed should feel a slip road, not a corner.
+JUNCTION_RADIUS_M = 45.0
+JUNCTION_EASE_M = 35.0
+JUNCTION_LENGTH_M = 160.0
 
 # A line about each route, shown on the start screen.
 ROUTE_ABOUT = {
@@ -96,7 +102,8 @@ ROUTE_ABOUT = {
 # What the finished routes must satisfy; the build fails otherwise.
 LIMITS = {
     "loop": {"km": (8.5, 11.5), "grade": (-0.04, 0.04)},
-    "climb": {"km": (8.0, 12.5), "grade": (0.0, 0.10)},
+    # The climb may start on the slight downhill of the road it leaves.
+    "climb": {"km": (8.0, 12.5), "grade": (-0.01, 0.10)},
 }
 
 # ---------------------------------------------------------------------------- ground detail and props
@@ -421,7 +428,16 @@ def lay_out_climb(terrain: Terrain, start: np.ndarray, heading: np.ndarray) -> n
             travelled += len(bend) * ROAD_STEP
             since_turn = 0.0
             continue
-        heading = unit(heading * 0.9 + climbing_direction(position, heading) * 0.1)
+        wanted = unit(heading * 0.9 + climbing_direction(position, heading) * 0.1)
+        if travelled < JUNCTION_LENGTH_M:
+            # Turn towards it no faster than the junction's bend allows.
+            limit = min(1.0, travelled / JUNCTION_EASE_M) * ROAD_STEP / JUNCTION_RADIUS_M
+            turn = np.arctan2(heading[0] * wanted[1] - heading[1] * wanted[0], heading @ wanted)
+            turn = float(np.clip(turn, -limit, limit))
+            wanted = np.array(
+                [heading[0] * np.cos(turn) - heading[1] * np.sin(turn), heading[0] * np.sin(turn) + heading[1] * np.cos(turn)]
+            )
+        heading = wanted
         position = position + heading * ROAD_STEP / GRID
         if not terrain.inside(position) or terrain.elevation(position) < 3.0:
             sys.exit("the climb ran off the island")
@@ -453,11 +469,29 @@ def limit_grades(ground: np.ndarray, lowest: np.ndarray, highest: np.ndarray, st
 
 
 def finish_route(
-    terrain: Terrain, line: np.ndarray, route_id: str, name: str, closed: bool, start_z: float | None = None
+    terrain: Terrain,
+    line: np.ndarray,
+    route_id: str,
+    name: str,
+    closed: bool,
+    start_z: float | None = None,
+    start_heading: np.ndarray | None = None,
+    start_grade: float = 0.0,
 ) -> dict:
-    """Smooths a centreline, spaces its samples evenly, and gives it a height profile within its gradient limits."""
+    """Smooths a centreline, spaces its samples evenly, and gives it a height profile within its gradient limits.
+
+    A road that leaves another one is given where it starts: the height, direction and gradient of
+    the road it leaves at that point, so that riding from one onto the other is seamless.
+    """
     mode = "wrap" if closed else "nearest"
-    line = ndi.gaussian_filter1d(line, 6.0, axis=0, mode=mode)
+    if start_heading is not None:
+        # Smoothed as if the road arrived along the direction it starts in: that keeps its first
+        # point, and its direction there, exactly where they are.
+        lead = 40
+        run_in = line[0] - np.outer(np.arange(lead, 0, -1), start_heading) * ROAD_STEP / GRID
+        line = ndi.gaussian_filter1d(np.vstack([run_in, line]), 6.0, axis=0, mode="nearest")[lead:]
+    else:
+        line = ndi.gaussian_filter1d(line, 6.0, axis=0, mode=mode)
     ring = np.vstack([line, line[:1]]) if closed else line
     along = np.concatenate([[0], np.cumsum(np.hypot(*(np.diff(ring, axis=0) * GRID).T))])
     length = along[-1]
@@ -478,10 +512,10 @@ def finish_route(
         highest = CLIMB_MAX_GRADE - 0.055 * np.clip(tight * 2.5, 0, 1)  # hairpins are built nearly flat
         lowest = np.full(len(line), CLIMB_MIN_GRADE)
         if start_z is not None:
-            # Leave the road it starts from level with it, then ease into the climb.
+            # Leave the road it starts from at its height and gradient, then ease into the climb.
             ground = ground + (start_z - ground[0]) * np.exp(-even / 80.0)
-            lowest = np.where(even < 40.0, 0.0, lowest)
-            highest = np.minimum(highest, 0.005 + even * 0.0015)
+            lowest = np.where(even < 60.0, min(start_grade, 0.0), lowest)
+            highest = np.minimum(highest, max(start_grade, 0.0) + 0.002 + even * 0.0012)
     z = limit_grades(ground, lowest, highest, step, closed)
     z = ndi.gaussian_filter1d(z, 12.0, mode=mode)
     if start_z is not None:
@@ -934,7 +968,16 @@ def main() -> None:
     at = int(np.argmin(np.hypot(*(loop["rc"] - junction).T)))
     heading = unit(loop["rc"][(at + 5) % len(loop["rc"])] - loop["rc"][at - 5])
     climb_line = lay_out_climb(terrain, loop["rc"][at].copy(), heading)
-    climb = finish_route(terrain, climb_line, "climb", "Volcano climb", closed=False, start_z=float(loop["z"][at]))
+    climb = finish_route(
+        terrain,
+        climb_line,
+        "climb",
+        "Volcano climb",
+        closed=False,
+        start_z=float(loop["z"][at]),
+        start_heading=heading,
+        start_grade=float(loop["grade"][at]),
+    )
     routes = [loop, climb]
     problems = check_routes(routes)
     if routes_only:

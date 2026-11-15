@@ -285,16 +285,20 @@ button.choice[aria-checked="true"] { border-color: var(--sulphur); background: r
 .reading b { font-variation-settings: var(--wide); font-weight: 760; letter-spacing: -0.03em; line-height: 0.95; font-size: calc(var(--u) * 4.6); }
 .reading span { font-size: calc(var(--u) * 1.7); font-weight: 550; color: var(--paper-dim); }
 
-.hud-effort { display: grid; gap: calc(var(--u) * 1.1); min-width: calc(var(--u) * 32); }
+/* Every panel has a fixed width and every reading a fixed place, so nothing shifts when a number gains a digit. */
+.hud-effort { display: grid; gap: calc(var(--u) * 1.1); width: calc(var(--u) * 47); }
 .reading.power b { font-size: calc(var(--u) * 11.5); color: var(--sulphur); letter-spacing: -0.045em; }
 .reading.power span { font-size: calc(var(--u) * 3); color: var(--sulphur); opacity: 0.85; }
-.hud-effort-row { display: flex; justify-content: space-between; gap: calc(var(--u) * 2.2); padding-top: calc(var(--u) * 1); border-top: 1px solid var(--line); }
+.hud-effort-row { display: grid; grid-template-columns: 1fr 1fr 1.2fr; gap: calc(var(--u) * 1.6); padding-top: calc(var(--u) * 1); border-top: 1px solid var(--line); }
 .reading.heart-rate b { color: var(--picon); }
 .hud-average { font-size: calc(var(--u) * 1.7); color: var(--paper-dim); }
 .hud-average b { color: var(--paper); font-weight: 650; margin-right: 0.2em; }
 
 .hud-centre { justify-self: center; width: min(100%, calc(var(--u) * 78)); display: grid; gap: calc(var(--u) * 1.1); }
-.hud-bar { display: flex; justify-content: space-between; gap: calc(var(--u) * 2.5); padding-block: calc(var(--u) * 1.1); }
+.hud-bar { display: grid; grid-template-columns: 1.2fr 1.2fr 0.75fr 0.95fr; gap: calc(var(--u) * 2); padding-block: calc(var(--u) * 1.1); }
+.hud-bar .reading:last-child { justify-content: flex-end; }
+/* A new road's profile and map fade in rather than snapping into place. */
+.hud-route, .hud-where .map { animation: fade-in 0.7s ease both; }
 .hud-bar .reading b { font-size: calc(var(--u) * 5.2); }
 .hud-route { padding: 0; overflow: hidden; }
 .profile { width: 100%; height: calc(var(--u) * 9); }
@@ -304,7 +308,7 @@ button.choice[aria-checked="true"] { border-color: var(--sulphur); background: r
 .hud-route-line b { color: var(--paper); font-weight: 650; }
 .hud-route-line span:last-child { margin-left: auto; color: var(--paper); }
 
-.hud-where { display: grid; justify-items: center; padding: calc(var(--u) * 0.6) calc(var(--u) * 0.6) calc(var(--u) * 1.4); }
+.hud-where { display: grid; justify-items: center; width: calc(var(--u) * 28); padding: calc(var(--u) * 0.6) calc(var(--u) * 0.6) calc(var(--u) * 1.4); }
 .map { width: calc(var(--u) * 22); height: calc(var(--u) * 22); }
 .map-route { fill: none; stroke: var(--paper); stroke-width: 3; stroke-linejoin: round; stroke-linecap: round; opacity: 0.92; }
 .map-rider { fill: var(--sulphur); stroke: var(--deep); stroke-width: 2; }
@@ -323,12 +327,15 @@ button.choice[aria-checked="true"] { border-color: var(--sulphur); background: r
   display: grid; gap: calc(var(--u) * 1.2); justify-items: center; width: min(92vw, calc(var(--u) * 96));
   animation: junction-in 0.35s cubic-bezier(0.2, 0.8, 0.2, 1);
 }
+.hud-junction.leaving { animation: junction-out 0.45s ease forwards; pointer-events: none; }
+.hud-junction button:disabled { opacity: 1; }
+@keyframes junction-out { to { opacity: 0; transform: translate(-50%, calc(var(--u) * -1.5)); } }
 @keyframes junction-in { from { opacity: 0; transform: translate(-50%, calc(var(--u) * 2)); } }
 .hud-junction-distance {
   padding: calc(var(--u) * 0.5) calc(var(--u) * 1.8); border-radius: 999px; background: rgba(14, 31, 43, 0.82);
   font-size: calc(var(--u) * 2.1); color: var(--paper-dim);
 }
-.hud-junction-distance b { color: var(--paper); font-variant-numeric: tabular-nums; }
+.hud-junction-distance b { display: inline-block; min-width: 3.4em; text-align: right; color: var(--paper); font-variant-numeric: tabular-nums; }
 .hud-junction-choices { display: grid; grid-template-columns: 1fr 1fr; gap: calc(var(--u) * 1.2); width: 100%; }
 .hud-junction button {
   display: grid; grid-template-columns: auto 1fr; align-items: center; column-gap: calc(var(--u) * 1.6); text-align: left;
@@ -342,7 +349,7 @@ button.choice[aria-checked="true"] { border-color: var(--sulphur); background: r
 .hud-junction kbd { font: inherit; font-size: calc(var(--u) * 3.4); font-weight: 700; color: var(--paper-dim); line-height: 1; }
 .hud-junction button[aria-checked="true"] { background: var(--sulphur); color: var(--deep); }
 .hud-junction button[aria-checked="true"] span, .hud-junction button[aria-checked="true"] kbd { color: rgba(14, 31, 43, 0.7); }
-@media (prefers-reduced-motion: reduce) { .hud-junction { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .hud-junction, .hud-route, .hud-where .map { animation: none; } }
 .hud-trace { position: absolute; left: calc(var(--u) * 2.2); bottom: calc(var(--u) * 2.2); width: min(46vw, calc(var(--u) * 70)); height: calc(var(--u) * 7); }
 .hud-trace svg { width: 100%; height: 100%; }
 .line-power, .line-heart-rate { fill: none; stroke-width: 2.5; stroke-linejoin: round; stroke-linecap: round; vector-effect: non-scaling-stroke; filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.55)); }

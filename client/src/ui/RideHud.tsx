@@ -1,4 +1,4 @@
-import { useEffect } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { type ElevationProfile, MIN_PROFILE_RANGE_M, type OutlinePoint } from "../ride/profile";
 import { HISTORY_SECONDS, type HistoryPoint, type RideStatsSnapshot } from "../ride/stats";
 
@@ -175,27 +175,68 @@ function RouteMap({ outline, distanceM, routeLengthM }: Pick<RideHudProps, "outl
  * The question at a junction: stay or turn. Large, and answered with one key, because the rider's
  * hands are on the bars. Saying nothing means staying on the road.
  */
-function Junction({ junction, routeName, onChoose }: { junction: JunctionQuestion; routeName: string; onChoose: (taking: boolean) => void }) {
+/** How long the question takes to fade once the junction is passed. */
+const JUNCTION_LEAVE_MS = 450;
+
+/**
+ * The question to show: the current one, or, for a moment after the junction is passed, the last
+ * one on its way out.
+ */
+function useLingering(
+  junction: JunctionQuestion | null,
+  routeName: string,
+): { junction: JunctionQuestion | null; stayOn: string; leaving: boolean } {
+  /** The question and the road it was asked on: by the time it fades, the rider may be on the other one. */
+  const last = useRef<{ junction: JunctionQuestion; stayOn: string } | null>(null);
+  const [, setGone] = useState(0);
+  if (junction) last.current = { junction, stayOn: routeName };
   useEffect(() => {
+    if (junction || !last.current) return;
+    const timer = setTimeout(() => {
+      last.current = null;
+      setGone((count) => count + 1);
+    }, JUNCTION_LEAVE_MS);
+    return () => clearTimeout(timer);
+  }, [junction]);
+  return {
+    junction: junction ?? last.current?.junction ?? null,
+    stayOn: last.current?.stayOn ?? routeName,
+    leaving: !junction && last.current !== null,
+  };
+}
+
+function Junction({
+  junction,
+  routeName,
+  onChoose,
+  leaving,
+}: {
+  junction: JunctionQuestion;
+  routeName: string;
+  onChoose: (taking: boolean) => void;
+  leaving: boolean;
+}) {
+  useEffect(() => {
+    if (leaving) return;
     const onKey = (event: KeyboardEvent): void => {
       if (event.code === "ArrowRight") onChoose(true);
       if (event.code === "ArrowLeft") onChoose(false);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [onChoose]);
+  }, [onChoose, leaving]);
   const inM = Math.max(Math.round(junction.distanceM / 10) * 10, 10);
   return (
-    <section class="hud-junction" role="radiogroup" aria-label={`Junction in ${inM} m`}>
+    <section class={leaving ? "hud-junction leaving" : "hud-junction"} role="radiogroup" aria-label={`Junction in ${inM} m`} aria-hidden={leaving}>
       <p class="hud-junction-distance">
         Junction in <b>{inM} m</b>
       </p>
       <div class="hud-junction-choices">
-        <button type="button" role="radio" aria-checked={!junction.taking} onClick={() => onChoose(false)}>
+        <button type="button" role="radio" aria-checked={!junction.taking} disabled={leaving} onClick={() => onChoose(false)}>
           <kbd aria-hidden="true">←</kbd>
           <b>Stay on {routeName}</b>
         </button>
-        <button type="button" role="radio" aria-checked={junction.taking} onClick={() => onChoose(true)}>
+        <button type="button" role="radio" aria-checked={junction.taking} disabled={leaving} onClick={() => onChoose(true)}>
           <b>{junction.name}</b>
           <span>{junction.detail}</span>
           <kbd aria-hidden="true">→</kbd>
@@ -213,6 +254,7 @@ function Junction({ junction, routeName, onChoose }: { junction: JunctionQuestio
  */
 export function RideHud(props: RideHudProps) {
   const { stats } = props;
+  const question = useLingering(props.junction, props.routeName);
   const remainingM = props.direction === 1 ? props.routeLengthM - props.distanceM : props.distanceM;
   const wattsPerKg = props.powerW === null ? null : props.powerW / props.riderKg;
   return (
@@ -242,7 +284,7 @@ export function RideHud(props: RideHudProps) {
             <b>{formatDuration(props.elapsedS)}</b>
           </div>
         </div>
-        <div class="panel hud-route">
+        <div class="panel hud-route" key={props.routeName}>
           <Profile profile={props.profile} distanceM={props.distanceM} routeLengthM={props.routeLengthM} />
           <p class="hud-route-line">
             <b data-testid="hud-route">{props.routeName}</b>
@@ -256,14 +298,16 @@ export function RideHud(props: RideHudProps) {
       </section>
 
       <section class="panel hud-where" aria-label="Position">
-        <RouteMap outline={props.outline} distanceM={props.distanceM} routeLengthM={props.routeLengthM} />
+        <RouteMap key={props.routeName} outline={props.outline} distanceM={props.distanceM} routeLengthM={props.routeLengthM} />
         <div class="reading grade" data-testid="hud-grade" style={{ color: gradeColour(props.gradePct) }}>
           <b>{props.gradePct.toFixed(1)}</b>
           <span>%</span>
         </div>
       </section>
 
-      {props.junction && <Junction junction={props.junction} routeName={props.routeName} onChoose={props.onChoose} />}
+      {question.junction && (
+        <Junction junction={question.junction} routeName={question.stayOn} onChoose={props.onChoose} leaving={question.leaving} />
+      )}
       {props.paused && !props.junction && (
         <p class="hud-paused" role="status">
           Paused. Pedal to carry on.

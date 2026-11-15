@@ -172,12 +172,12 @@ try {
   await run(key("ArrowRight"));
   await sleep(1500);
   await shot("08b-junction");
-  await ride("climb", 4020, 7);
+  await ride("climb", 4053, 7);
   await shot("09-hairpin");
-  await ride("climb", 5960, 12);
+  await ride("climb", 5993, 12);
   await shot("10-high-on-the-climb");
   // Starting near the top: the rider reaches the crater rim, turns round and starts down.
-  await ride("climb", 8380, 26);
+  await ride("climb", 8413, 26);
   await shot("11-crater-rim");
 
   // 7. Leaving the ride: its totals, and the file for Garmin Connect or Strava.

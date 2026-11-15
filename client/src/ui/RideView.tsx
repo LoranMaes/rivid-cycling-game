@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Logo } from "../brand/Logo";
-import { cameraPose } from "../ride/camera";
+import { type CameraPose, cameraPose, carryOver, easeFrom, type PoseCarry, SETTLE_S } from "../ride/camera";
 import type { Profile } from "../profile/profile";
 import { createGradeSender } from "../ride/gradeSender";
 import { createNavigator, type Junction, locateJunction } from "../ride/junction";
@@ -157,6 +157,10 @@ export function RideView({ link, onExit, profile, settings, routeId = null, star
           : null;
       };
 
+      // Changing roads, the view swings across from where it was instead of snapping.
+      let shown: CameraPose | null = null;
+      let carried: { carry: PoseCarry; atMs: number } | null = null;
+
       let last = performance.now();
       let hudAt = 0;
       let frameMs = 16;
@@ -170,7 +174,8 @@ export function RideView({ link, onExit, profile, settings, routeId = null, star
 
         const telemetry = link.telemetry.value;
         ride.advance(dt, telemetry?.powerW ?? null);
-        if (navigator.update()) {
+        const changedRoads = navigator.update();
+        if (changedRoads) {
           // Onto another road: its profile and its shape on the map.
           elevation = elevationProfile(ride.route, 160);
           outline = routeOutline(ride.route, 200);
@@ -199,7 +204,14 @@ export function RideView({ link, onExit, profile, settings, routeId = null, star
 
         // The sun stands where the rider's clock says, and moves as the ride goes on.
         world.setSun(islandSun(new Date(), settings.timeOfDay));
-        const pose = cameraPose(route, ride.state);
+        let pose = cameraPose(route, ride.state);
+        if (changedRoads && shown) carried = { carry: carryOver(shown, pose), atMs: now };
+        if (carried) {
+          const sinceS = (now - carried.atMs) / 1000;
+          pose = easeFrom(pose, carried.carry, sinceS);
+          if (sinceS >= SETTLE_S) carried = null;
+        }
+        shown = pose;
         world.camera.position.set(...pose.position);
         world.camera.up.set(0, 1, 0);
         world.camera.lookAt(...pose.lookAt);

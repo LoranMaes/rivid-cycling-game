@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cameraPose, EYE_HEIGHT_M, LANE_OFFSET_M } from "./camera";
+import { cameraPose, carryOver, easeFrom, EYE_HEIGHT_M, LANE_OFFSET_M } from "./camera";
 import type { RideState } from "./rideLoop";
 import { createRoute } from "./route";
 
@@ -82,5 +82,49 @@ describe("cameraPose", () => {
     const bearing = (pose: typeof before): number => Math.atan2(pose.lookAt[0] - pose.position[0], -(pose.lookAt[2] - pose.position[2]));
     expect(Math.abs(bearing(after) - bearing(before))).toBeLessThan(0.08);
     expect(after.rollRad).toBeCloseTo(before.rollRad, 3);
+  });
+});
+
+describe("changing roads", () => {
+  const before = { position: [10, 2, 5] as [number, number, number], lookAt: [20, 1.5, 9] as [number, number, number], rollRad: 0.1 };
+  const after = { position: [10.6, 2.1, 5.4] as [number, number, number], lookAt: [22, 1.4, 6] as [number, number, number], rollRad: -0.05 };
+  const carried = carryOver(before, after);
+  const close = (a: number[], b: number[]): void => a.forEach((v, i) => expect(v).toBeCloseTo(b[i] ?? 0, 6));
+
+  it("starts from exactly where the eye was and where it looked", () => {
+    const pose = easeFrom(after, carried, 0);
+    close(pose.position, before.position);
+    close(pose.lookAt, before.lookAt);
+    expect(pose.rollRad).toBeCloseTo(before.rollRad, 6);
+  });
+
+  it("ends exactly on the new road's own view", () => {
+    for (const since of [1.5, 4]) {
+      const pose = easeFrom(after, carried, since);
+      close(pose.position, after.position);
+      close(pose.lookAt, after.lookAt);
+      expect(pose.rollRad).toBeCloseTo(after.rollRad, 6);
+    }
+  });
+
+  it("moves across steadily in between, without overshooting", () => {
+    let last = before.lookAt[2];
+    for (let since = 0.1; since <= 1.5; since += 0.1) {
+      const z = easeFrom(after, carried, since).lookAt[2];
+      expect(z).toBeLessThanOrEqual(last + 1e-9);
+      expect(z).toBeGreaterThanOrEqual(after.lookAt[2] - 1e-9);
+      last = z;
+    }
+  });
+
+  it("starts and ends gently: no sudden swing at either end", () => {
+    const step = (from: number): number => Math.abs(easeFrom(after, carried, from + 0.05).lookAt[2] - easeFrom(after, carried, from).lookAt[2]);
+    expect(step(0)).toBeLessThan(step(0.7) * 0.3);
+    expect(step(1.4)).toBeLessThan(step(0.7) * 0.3);
+  });
+
+  it("follows the new road as it moves on, not the view at the moment of changing", () => {
+    const later = { ...after, position: [14, 2.3, 4] as [number, number, number] };
+    close(easeFrom(later, carried, 5).position, later.position);
   });
 });

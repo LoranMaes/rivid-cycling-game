@@ -21,7 +21,7 @@ const FADE_S = 1.5;
 /** One clip per route: where it starts, how fast it moves, how long it is, and the light. */
 const CLIPS = {
   loop: { query: "route=loop&time=17.45&pitch=-2&yaw=8", fromM: 380, speedMps: 6.5, seconds: 14 },
-  climb: { query: "route=climb&time=17.1&pitch=-3", fromM: 5730, speedMps: 5.5, seconds: 14 },
+  climb: { query: "route=climb&time=17.1&pitch=-3", fromM: 5763, speedMps: 5.5, seconds: 14 },
 };
 
 const only = process.argv[2];
