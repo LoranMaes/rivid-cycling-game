@@ -58,6 +58,18 @@ describe("riding together, on the start screen", () => {
     expect(screen.queryByTestId("room")).toBeNull();
   });
 
+  it("opens in the room named in the page's address, so a link can be passed on", async () => {
+    render(<App link={createFakeLink()} loadSummaries={loadSummaries} Ride={Ride} relayUrl="ws://relay.test:8787" room="k7qf2m" />);
+    await settle();
+    expect(screen.getByTestId("room").textContent).toBe("K7QF2M");
+  });
+
+  it("ignores a room in the address that is not a code", async () => {
+    render(<App link={createFakeLink()} loadSummaries={loadSummaries} Ride={Ride} relayUrl="ws://relay.test:8787" room="<script>" />);
+    await settle();
+    expect(screen.queryByTestId("room")).toBeNull();
+  });
+
   it("leaves the room again", async () => {
     await startScreen();
     fireEvent.click(screen.getByRole("button", { name: "New room" }));

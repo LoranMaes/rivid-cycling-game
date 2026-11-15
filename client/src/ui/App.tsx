@@ -1,5 +1,6 @@
 import type { ComponentType } from "preact";
 import { useCallback, useEffect, useMemo, useState } from "preact/hooks";
+import { normaliseRoomCode } from "../multiplayer/protocol";
 import { createLocalProfileStore, type Profile, type ProfileStore } from "../profile/profile";
 import type { RouteSummary } from "../ride/profile";
 import type { LinkStatus, TrainerLink } from "../trainer/link";
@@ -40,6 +41,8 @@ export interface AppProps {
   settingsStore?: SettingsStore;
   /** The relay through which riders in the same room see each other. */
   relayUrl?: string;
+  /** The room to start in (?room=CODE), so riders can pass a link on. */
+  room?: string | null;
   /** Hands a finished file to the browser to save. */
   saveFile?: (name: string, bytes: Uint8Array) => void;
 }
@@ -59,6 +62,7 @@ export function App({
   profileStore = defaultProfileStore,
   settingsStore = defaultSettingsStore,
   relayUrl = DEFAULT_RELAY_URL,
+  room: firstRoom = null,
   saveFile = downloadFile,
 }: AppProps) {
   const status = link.status.value;
@@ -70,7 +74,7 @@ export function App({
     setSettings(next);
   };
   /** The room being ridden in with others, or `null` alone. */
-  const [room, setRoom] = useState<string | null>(null);
+  const [room, setRoom] = useState<string | null>(() => normaliseRoomCode(firstRoom));
   const [result, setResult] = useState<RideResult | null>(null);
   /** Leaving a ride: to its summary if there is one worth showing, otherwise home. */
   const leaveRide = useCallback((finished?: RideResult) => {
