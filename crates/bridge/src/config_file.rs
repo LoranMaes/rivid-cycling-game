@@ -30,12 +30,22 @@ struct FileModel {
     devices: Vec<RememberedDevice>,
 }
 
-/// The per-user config location, e.g. `~/Library/Application Support/cycling-game/bridge.toml`.
+/// The per-user config location:
+/// - macOS: `~/Library/Application Support/cycling-game/bridge.toml`
+/// - Windows: `%APPDATA%\\cycling-game\\bridge.toml`
+/// - elsewhere: `$XDG_CONFIG_HOME/cycling-game/bridge.toml`, or `~/.config/...`
+///
+/// Falls back to a folder next to the working directory when the home folder is unknown.
 pub fn default_path() -> PathBuf {
-    match directories::ProjectDirs::from("", "", APP_NAME) {
-        Some(dirs) => dirs.config_dir().join(FILE_NAME),
-        None => PathBuf::from(APP_NAME).join(FILE_NAME),
-    }
+    let env = |name: &str| std::env::var_os(name).filter(|value| !value.is_empty()).map(PathBuf::from);
+    let base = if cfg!(target_os = "macos") {
+        env("HOME").map(|home| home.join("Library/Application Support"))
+    } else if cfg!(windows) {
+        env("APPDATA")
+    } else {
+        env("XDG_CONFIG_HOME").or_else(|| env("HOME").map(|home| home.join(".config")))
+    };
+    base.unwrap_or_default().join(APP_NAME).join(FILE_NAME)
 }
 
 /// Reads the config. A missing or unreadable file gives the default, so the bridge always starts.
