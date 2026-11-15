@@ -157,6 +157,13 @@ export interface WorldView {
    * or the Moon as it reaches the rider, clouds included, and the light of the sky.
    */
   readonly light: { uSunDir: { value: THREE.Vector3 }; uSunLight: { value: THREE.Vector3 }; uSh: { value: THREE.Vector3[] } };
+  /**
+   * Every uniform the world's own surfaces share (sun, sky, haze, shadows, the lamp, rain, the
+   * island's maps), for things that should be lit and hazed exactly as the land is: give them to a
+   * material whose fragment shader includes `COMMON` from shaders.ts. Used by reference, so they
+   * follow the moment by themselves.
+   */
+  readonly uniforms: Record<string, THREE.IUniform>;
   /** Puts something of the caller's own into the world, and takes it out again. It casts a shadow like everything else. */
   add(object: THREE.Object3D): void;
   remove(object: THREE.Object3D): void;
@@ -838,6 +845,7 @@ export function createWorldView(
       headlight = mode;
     },
     light: shared,
+    uniforms: shared,
     add(object) {
       scene.add(object);
     },

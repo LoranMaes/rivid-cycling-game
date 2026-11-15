@@ -112,6 +112,9 @@ try {
   await run(`(() => { const s = document.querySelector('input[aria-label="Simulator mode"]'); if (s.checked) s.click(); })()`);
   await sleep(800);
 
+  // A fixed afternoon with some cloud, so the pictures do not depend on the hour they are taken at.
+  await run(`localStorage.setItem("rider.settings.v1", JSON.stringify({ timeOfDay: "afternoon", weather: "cloudy" }))`);
+
   // 1. Starting up: the start screen, nothing connected yet.
   await open();
   await until(`!!${button("Start riding")}`);

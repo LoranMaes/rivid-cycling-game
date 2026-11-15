@@ -10,6 +10,7 @@ import { execFileSync } from "node:child_process";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { spawn } from "node:child_process";
 import { launch, sleep } from "./chrome.mjs";
 
 const BASE = process.env.WORLD_URL ?? "http://localhost:5173/";
@@ -58,8 +59,22 @@ const pedal = async (watts) => {
   await chrome.run(key("Backquote"));
 };
 
+/** Fixes the time of day and the weather for what follows, so the demo does not depend on the hour it is recorded at. */
+const setting = (page, settings) =>
+  page.run(`localStorage.setItem("rider.settings.v1", ${JSON.stringify(JSON.stringify(settings))})`);
+// A second rider, for the stretch where the demo shows riding together: a relay, and another
+// browser riding in the same room a little way up the road.
+const RELAY_PORT = 8791;
+const ROOM = "DEMO42";
+const together = `&room=${ROOM}&relay=ws://127.0.0.1:${RELAY_PORT}`;
+const relay = spawn(resolve(import.meta.dirname, "../../target/debug/relay"), ["--port", String(RELAY_PORT)], { stdio: "ignore" });
+const companion = await launch({ port: 9338, width: 960, height: 600 });
+
 try {
   await chrome.send("Page.startScreencast", { format: "jpeg", quality: 82, everyNthFrame: 1 });
+  await chrome.send("Page.navigate", { url: BASE });
+  await chrome.until(`document.readyState === "complete"`);
+  await setting(chrome, { timeOfDay: "sunset", weather: "cloudy" });
 
   // 1. Starting up.
   await chrome.send("Page.navigate", { url: BASE });
@@ -107,9 +122,12 @@ try {
   await chrome.run(key("KeyM"));
   await sleep(4000);
 
-  // 6. Further round: the junction. The rider chooses the climb.
+  // 6. Further round, riding together: another rider is on the road ahead. At the junction this
+  // rider chooses the climb and the other carries on round the loop.
   await record(false);
-  await chrome.send("Page.navigate", { url: `${BASE}?ride&route=loop&s=6470` });
+  await companion.send("Page.navigate", { url: `${BASE}?ride&route=loop&s=6515${together}` });
+  await chrome.send("Page.navigate", { url: `${BASE}?ride&route=loop&s=6470${together}` });
+  await companion.until("window.worldReady === true");
   await chrome.until("window.worldReady === true");
   await sleep(1500);
   await record(true);
@@ -117,6 +135,15 @@ try {
   await sleep(5000);
   await chrome.run(key("ArrowRight"));
   await chrome.until(`document.querySelector('[data-testid="hud-route"]')?.textContent === "Volcano climb"`, 90_000);
+  await sleep(9000);
+
+  // 6b. The same climb at night: the island keeps real time, and after dark there is the Moon and the lamp.
+  await record(false);
+  await setting(chrome, { timeOfDay: "night", weather: "clear" });
+  await chrome.send("Page.navigate", { url: `${BASE}?ride&route=climb&s=4000` });
+  await chrome.until("window.worldReady === true");
+  await sleep(2500);
+  await record(true);
   await sleep(9000);
 
   // 7. Escape pauses the ride: what it has come to so far, and the ways on.
@@ -149,6 +176,8 @@ try {
   const seconds = kept.at(-1).at - kept[0].at + END_HOLD_S;
   console.log(`wrote ${join(OUT, "demo.mp4")}: ${seconds.toFixed(0)} s from ${kept.length} frames (${(kept.length / seconds).toFixed(0)} a second)`);
 } finally {
+  await companion.close();
+  relay.kill();
   await chrome.close();
   await rm(frames, { recursive: true, force: true }).catch(() => {});
 }
