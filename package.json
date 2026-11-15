@@ -1,0 +1,8 @@
+{
+  "name": "cycling-game",
+  "private": true,
+  "packageManager": "pnpm@10.33.4",
+  "scripts": {
+    "test": "cargo test --workspace && pnpm --filter client test"
+  }
+}
