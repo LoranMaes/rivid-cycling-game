@@ -46,7 +46,7 @@ The first start compiles the bridge, which takes a minute.
 
 On the start screen, choose a route and press **Start riding**. Power from the trainer (or the
 simulator) moves you along the road, and the road's gradient is sent back to the trainer. The loop
-is ridden round and round; the climb up and back down. Esc leaves the ride.
+is ridden round and round; the climb up and back down.
 `http://localhost:5173/?ride&route=climb` opens a ride directly (`route=loop` for the loop, `s=4000`
 to start 4 km along it).
 
@@ -54,6 +54,26 @@ Coming up to the junction on the loop you are asked whether to turn onto the cli
 turn, left to stay, or click. At the bottom of the climb you are back on the loop.
 
 The ride pauses three seconds after you stop, and waits for your first pedal stroke at the start.
+**Esc** pauses it yourself and opens a menu: the ride so far, and Carry on, Save and finish, or
+Discard ride. **M** switches the map between the road ahead and the whole route.
+
+Sound and music are made as you ride (wind, tyres, chain and freewheel, sea, birds, rain, and an
+ambient score that follows your effort); nothing is recorded. Their volumes, and what of your own
+bike is in view, are under **Settings, Display**.
+
+### Riding together
+
+Riders who share a room code see each other on the road and on the map, and can talk: voice is by
+distance, so you hear the riders near you. It needs the relay, a small server:
+
+```sh
+cargo run -p relay            # on this computer, port 8787
+```
+
+On the start screen choose **New room** and pass the code on, or type a code and **Join**. A link
+works too: `http://localhost:5173/?room=K7QF2M` (add `&relay=wss://your.host` for a relay
+elsewhere). See [docs/multiplayer.md](docs/multiplayer.md) for the protocol, privacy notes and what
+hosting a relay for friends needs.
 
 The sun stands where your clock says and moves as you ride; it never gets dark (the island holds its
 first or last light). **Settings, Display** fixes the time of day instead, and sets the picture
