@@ -1,0 +1,7 @@
+{
+  "v": 1,
+  "type": "error",
+  "replyTo": "c8",
+  "code": "unsupported",
+  "message": "The trainer does not support simulation mode."
+}

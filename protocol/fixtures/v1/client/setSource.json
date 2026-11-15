@@ -1,0 +1,7 @@
+{
+  "v": 1,
+  "type": "setSource",
+  "id": "c6",
+  "metric": "power",
+  "deviceId": "sim:powermeter"
+}

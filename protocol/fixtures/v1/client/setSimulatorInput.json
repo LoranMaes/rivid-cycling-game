@@ -1,0 +1,7 @@
+{
+  "v": 1,
+  "type": "setSimulatorInput",
+  "id": "c10",
+  "powerW": 220.5,
+  "cadenceRpm": 88.5
+}

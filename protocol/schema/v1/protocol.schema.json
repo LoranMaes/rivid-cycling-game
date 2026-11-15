@@ -1,0 +1,1000 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://cycling-game.local/protocol/v1/protocol.schema.json",
+  "title": "ProtocolMessage",
+  "description": "Trainer bridge protocol, version 1.",
+  "oneOf": [
+    {
+      "$ref": "#/$defs/ClientMessage"
+    },
+    {
+      "$ref": "#/$defs/ServerMessage"
+    }
+  ],
+  "$defs": {
+    "Metric": {
+      "type": "string",
+      "description": "A value that can come from more than one device.",
+      "enum": [
+        "power",
+        "cadence",
+        "heartRate",
+        "speed",
+        "control"
+      ]
+    },
+    "ServiceKind": {
+      "type": "string",
+      "description": "A Bluetooth service the bridge understands.",
+      "enum": [
+        "ftms",
+        "cyclingPower",
+        "heartRate",
+        "csc"
+      ]
+    },
+    "DeviceStatus": {
+      "type": "string",
+      "description": "Connection status of a device.",
+      "enum": [
+        "discovered",
+        "connecting",
+        "connected",
+        "reconnecting"
+      ]
+    },
+    "DeviceKind": {
+      "type": "string",
+      "description": "Real Bluetooth device or simulated one.",
+      "enum": [
+        "ble",
+        "simulated"
+      ]
+    },
+    "ControlMode": {
+      "type": "string",
+      "description": "What the trainer is currently told to do.",
+      "enum": [
+        "none",
+        "erg",
+        "simulation"
+      ]
+    },
+    "ErrorCode": {
+      "type": "string",
+      "description": "Why a command failed.",
+      "enum": [
+        "unsupportedVersion",
+        "badRequest",
+        "unknownDevice",
+        "notConnected",
+        "unsupported",
+        "controlDenied",
+        "timeout",
+        "bluetoothUnavailable",
+        "internal"
+      ]
+    },
+    "Device": {
+      "type": "object",
+      "description": "A trainer or sensor.",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "name",
+        "kind",
+        "rssi",
+        "services",
+        "status",
+        "remembered"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Stable id of the device on this machine."
+        },
+        "name": {
+          "type": "string",
+          "description": "Advertised name."
+        },
+        "kind": {
+          "$ref": "#/$defs/DeviceKind"
+        },
+        "rssi": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "Signal strength in dBm, or null when unknown."
+        },
+        "services": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ServiceKind"
+          },
+          "description": "Services the device offers."
+        },
+        "status": {
+          "$ref": "#/$defs/DeviceStatus"
+        },
+        "remembered": {
+          "type": "boolean",
+          "description": "True when the bridge reconnects to it automatically."
+        }
+      }
+    },
+    "DeviceStatusEntry": {
+      "type": "object",
+      "description": "Status of one device.",
+      "additionalProperties": false,
+      "required": [
+        "deviceId",
+        "status"
+      ],
+      "properties": {
+        "deviceId": {
+          "type": "string",
+          "description": "Device id."
+        },
+        "status": {
+          "$ref": "#/$defs/DeviceStatus"
+        }
+      }
+    },
+    "Sources": {
+      "type": "object",
+      "description": "Which device supplies each metric.",
+      "additionalProperties": false,
+      "required": [
+        "power",
+        "cadence",
+        "heartRate",
+        "speed",
+        "control"
+      ],
+      "properties": {
+        "power": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Device id for power, or null."
+        },
+        "cadence": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Device id for cadence, or null."
+        },
+        "heartRate": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Device id for heartRate, or null."
+        },
+        "speed": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Device id for speed, or null."
+        },
+        "control": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Device id for control, or null."
+        }
+      }
+    },
+    "SimulationParams": {
+      "type": "object",
+      "description": "Road simulation parameters.",
+      "additionalProperties": false,
+      "required": [
+        "gradePct",
+        "windMps",
+        "crr",
+        "cda"
+      ],
+      "properties": {
+        "gradePct": {
+          "type": "number",
+          "description": "Road gradient in percent."
+        },
+        "windMps": {
+          "type": "number",
+          "description": "Headwind in metres per second."
+        },
+        "crr": {
+          "type": "number",
+          "description": "Rolling resistance coefficient."
+        },
+        "cda": {
+          "type": "number",
+          "description": "Drag area in square metres."
+        }
+      }
+    },
+    "ControlState": {
+      "type": "object",
+      "description": "Trainer control as the bridge last set it.",
+      "additionalProperties": false,
+      "required": [
+        "deviceId",
+        "granted",
+        "mode",
+        "ergWatts",
+        "simulation"
+      ],
+      "properties": {
+        "deviceId": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The trainer being controlled, or null."
+        },
+        "granted": {
+          "type": "boolean",
+          "description": "True once the trainer accepted control."
+        },
+        "mode": {
+          "$ref": "#/$defs/ControlMode"
+        },
+        "ergWatts": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "ERG target, or null outside ERG mode."
+        },
+        "simulation": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SimulationParams"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Simulation parameters, or null outside simulation mode."
+        }
+      }
+    },
+    "Capabilities": {
+      "type": "object",
+      "description": "What the control device can do.",
+      "additionalProperties": false,
+      "required": [
+        "erg",
+        "simulation",
+        "powerMinW",
+        "powerMaxW"
+      ],
+      "properties": {
+        "erg": {
+          "type": "boolean",
+          "description": "Accepts a target power."
+        },
+        "simulation": {
+          "type": "boolean",
+          "description": "Accepts road simulation parameters."
+        },
+        "powerMinW": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "Lowest settable power, or null when not reported."
+        },
+        "powerMaxW": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "Highest settable power, or null when not reported."
+        }
+      }
+    },
+    "State": {
+      "type": "object",
+      "description": "Everything a client needs to draw the devices screen.",
+      "additionalProperties": false,
+      "required": [
+        "simulatorMode",
+        "scanning",
+        "devices",
+        "sources",
+        "sourceOverrides",
+        "control",
+        "capabilities"
+      ],
+      "properties": {
+        "simulatorMode": {
+          "type": "boolean",
+          "description": "True when the simulated devices are in use."
+        },
+        "scanning": {
+          "type": "boolean",
+          "description": "True while a scan runs."
+        },
+        "devices": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Device"
+          },
+          "description": "All known devices."
+        },
+        "sources": {
+          "$ref": "#/$defs/Sources",
+          "description": "The device currently supplying each metric."
+        },
+        "sourceOverrides": {
+          "$ref": "#/$defs/Sources",
+          "description": "The user's explicit choices; null means automatic."
+        },
+        "control": {
+          "$ref": "#/$defs/ControlState"
+        },
+        "capabilities": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Capabilities"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Capabilities of the control device, or null without one."
+        }
+      }
+    },
+    "Client_hello": {
+      "type": "object",
+      "description": "First message on every connection. Starts the version handshake.",
+      "additionalProperties": false,
+      "required": [
+        "v",
+        "type",
+        "id",
+        "client",
+        "protocolVersions"
+      ],
+      "properties": {
+        "v": {
+          "const": 1,
+          "description": "Protocol version. Always 1 for this schema."
+        },
+        "type": {
+          "const": "hello"
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Client-chosen id, unique per connection. Echoed back as replyTo."
+        },
+        "client": {
+          "type": "string",
+          "description": "Name of the connecting client, for logs."
+        },
+        "protocolVersions": {
+          "type": "array",
+          "items": {
+            "type": "integer"
+          },
+          "minItems": 1,
+          "description": "Protocol versions the client understands."
+        }
+      }
+    },
+    "Client_getState": {
+      "type": "object",
+      "description": "Asks for the current state. Answered with a state message.",
+      "additionalProperties": false,
+      "required": [
+        "v",
+        "type",
+        "id"
+      ],
+      "properties": {
+        "v": {
+          "const": 1,
+          "description": "Protocol version. Always 1 for this schema."
+        },
+        "type": {
+          "const": "getState"
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Client-chosen id, unique per connection. Echoed back as replyTo."
+        }
+      }
+    },
+    "Client_scanDevices": {
+      "type": "object",
+      "description": "Starts a scan for trainers and sensors.",
+      "additionalProperties": false,
+      "required": [
+        "v",
+        "type",
+        "id"
+      ],
+      "properties": {
+        "v": {
+          "const": 1,
+          "description": "Protocol version. Always 1 for this schema."
+        },
+        "type": {
+          "const": "scanDevices"
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Client-chosen id, unique per connection. Echoed back as replyTo."
+        },
+        "durationMs": {
+          "type": "integer",
+          "description": "How long to scan. Defaults to 8000.",
+          "minimum": 1000,
+          "maximum": 30000
+        }
+      }
+    },
+    "Client_connectDevice": {
+      "type": "object",
+      "description": "Connects a device and remembers it.",
+      "additionalProperties": false,
+      "required": [
+        "v",
+        "type",
+        "id",
+        "deviceId"
+      ],
+      "properties": {
+        "v": {
+          "const": 1,
+          "description": "Protocol version. Always 1 for this schema."
+        },
+        "type": {
+          "const": "connectDevice"
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Client-chosen id, unique per connection. Echoed back as replyTo."
+        },
+        "deviceId": {
+          "type": "string",
+          "description": "Id of a device from the state."
+        }
+      }
+    },
+    "Client_disconnectDevice": {
+      "type": "object",
+      "description": "Disconnects a device and forgets it.",
+      "additionalProperties": false,
+      "required": [
+        "v",
+        "type",
+        "id",
+        "deviceId"
+      ],
+      "properties": {
+        "v": {
+          "const": 1,
+          "description": "Protocol version. Always 1 for this schema."
+        },
+        "type": {
+          "const": "disconnectDevice"
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Client-chosen id, unique per connection. Echoed back as replyTo."
+        },
+        "deviceId": {
+          "type": "string",
+          "description": "Id of a device from the state."
+        }
+      }
+    },
+    "Client_setSource": {
+      "type": "object",
+      "description": "Chooses which device supplies a metric.",
+      "additionalProperties": false,
+      "required": [
+        "v",
+        "type",
+        "id",
+        "metric",
+        "deviceId"
+      ],
+      "properties": {
+        "v": {
+          "const": 1,
+          "description": "Protocol version. Always 1 for this schema."
+        },
+        "type": {
+          "const": "setSource"
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Client-chosen id, unique per connection. Echoed back as replyTo."
+        },
+        "metric": {
+          "$ref": "#/$defs/Metric"
+        },
+        "deviceId": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Device to use, or null for automatic choice."
+        }
+      }
+    },
+    "Client_setErgTarget": {
+      "type": "object",
+      "description": "ERG mode: the trainer holds this power whatever the cadence.",
+      "additionalProperties": false,
+      "required": [
+        "v",
+        "type",
+        "id",
+        "watts"
+      ],
+      "properties": {
+        "v": {
+          "const": 1,
+          "description": "Protocol version. Always 1 for this schema."
+        },
+        "type": {
+          "const": "setErgTarget"
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Client-chosen id, unique per connection. Echoed back as replyTo."
+        },
+        "watts": {
+          "type": "integer",
+          "description": "Target power in watts.",
+          "minimum": 0,
+          "maximum": 2000
+        }
+      }
+    },
+    "Client_setSimulation": {
+      "type": "object",
+      "description": "Simulation mode: the trainer resists as the given road would.",
+      "additionalProperties": false,
+      "required": [
+        "v",
+        "type",
+        "id",
+        "gradePct",
+        "windMps",
+        "crr",
+        "cda"
+      ],
+      "properties": {
+        "v": {
+          "const": 1,
+          "description": "Protocol version. Always 1 for this schema."
+        },
+        "type": {
+          "const": "setSimulation"
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Client-chosen id, unique per connection. Echoed back as replyTo."
+        },
+        "gradePct": {
+          "type": "number",
+          "description": "Road gradient in percent. Negative is downhill."
+        },
+        "windMps": {
+          "type": "number",
+          "description": "Headwind in metres per second. Negative is a tailwind."
+        },
+        "crr": {
+          "type": "number",
+          "description": "Rolling resistance coefficient.",
+          "minimum": 0
+        },
+        "cda": {
+          "type": "number",
+          "description": "Drag area in square metres.",
+          "minimum": 0
+        }
+      }
+    },
+    "Client_setSimulatorMode": {
+      "type": "object",
+      "description": "Turns the simulated trainer and heart-rate strap on or off.",
+      "additionalProperties": false,
+      "required": [
+        "v",
+        "type",
+        "id",
+        "enabled"
+      ],
+      "properties": {
+        "v": {
+          "const": 1,
+          "description": "Protocol version. Always 1 for this schema."
+        },
+        "type": {
+          "const": "setSimulatorMode"
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Client-chosen id, unique per connection. Echoed back as replyTo."
+        },
+        "enabled": {
+          "type": "boolean",
+          "description": "True to connect the simulated devices."
+        }
+      }
+    },
+    "Client_setSimulatorInput": {
+      "type": "object",
+      "description": "Sets what the simulated rider is doing.",
+      "additionalProperties": false,
+      "required": [
+        "v",
+        "type",
+        "id"
+      ],
+      "properties": {
+        "v": {
+          "const": 1,
+          "description": "Protocol version. Always 1 for this schema."
+        },
+        "type": {
+          "const": "setSimulatorInput"
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Client-chosen id, unique per connection. Echoed back as replyTo."
+        },
+        "powerW": {
+          "type": "number",
+          "description": "Rider power in watts.",
+          "minimum": 0
+        },
+        "cadenceRpm": {
+          "type": "number",
+          "description": "Rider cadence in rpm.",
+          "minimum": 0
+        }
+      }
+    },
+    "Server_welcome": {
+      "type": "object",
+      "description": "Answer to hello. The connection is ready.",
+      "additionalProperties": false,
+      "required": [
+        "v",
+        "type",
+        "replyTo",
+        "protocolVersion",
+        "bridgeVersion",
+        "state"
+      ],
+      "properties": {
+        "v": {
+          "const": 1,
+          "description": "Protocol version. Always 1 for this schema."
+        },
+        "type": {
+          "const": "welcome"
+        },
+        "replyTo": {
+          "type": "string",
+          "description": "The id of the command this message answers."
+        },
+        "protocolVersion": {
+          "const": 1,
+          "description": "The version the bridge will speak."
+        },
+        "bridgeVersion": {
+          "type": "string",
+          "description": "Version of the bridge program."
+        },
+        "state": {
+          "$ref": "#/$defs/State"
+        }
+      }
+    },
+    "Server_ack": {
+      "type": "object",
+      "description": "The command succeeded.",
+      "additionalProperties": false,
+      "required": [
+        "v",
+        "type",
+        "replyTo"
+      ],
+      "properties": {
+        "v": {
+          "const": 1,
+          "description": "Protocol version. Always 1 for this schema."
+        },
+        "type": {
+          "const": "ack"
+        },
+        "replyTo": {
+          "type": "string",
+          "description": "The id of the command this message answers."
+        }
+      }
+    },
+    "Server_error": {
+      "type": "object",
+      "description": "A command failed, or the bridge has a problem to report.",
+      "additionalProperties": false,
+      "required": [
+        "v",
+        "type",
+        "replyTo",
+        "code",
+        "message"
+      ],
+      "properties": {
+        "v": {
+          "const": 1,
+          "description": "Protocol version. Always 1 for this schema."
+        },
+        "type": {
+          "const": "error"
+        },
+        "replyTo": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The id of the failed command, or null when no command caused it."
+        },
+        "code": {
+          "$ref": "#/$defs/ErrorCode"
+        },
+        "message": {
+          "type": "string",
+          "description": "Human-readable explanation."
+        }
+      }
+    },
+    "Server_telemetry": {
+      "type": "object",
+      "description": "Live rider data, sent four times per second.",
+      "additionalProperties": false,
+      "required": [
+        "v",
+        "type",
+        "t",
+        "powerW",
+        "cadenceRpm",
+        "heartRateBpm",
+        "speedKph",
+        "devices"
+      ],
+      "properties": {
+        "v": {
+          "const": 1,
+          "description": "Protocol version. Always 1 for this schema."
+        },
+        "type": {
+          "const": "telemetry"
+        },
+        "t": {
+          "type": "integer",
+          "description": "Milliseconds since the Unix epoch."
+        },
+        "powerW": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "Power in watts, or null when no source has a fresh value."
+        },
+        "cadenceRpm": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "Cadence in rpm, or null."
+        },
+        "heartRateBpm": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "Heart rate in beats per minute, or null."
+        },
+        "speedKph": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "Speed reported by the device in km/h, or null. The game computes its own speed."
+        },
+        "devices": {
+          "type": "array",
+          "description": "Status of each known device.",
+          "items": {
+            "$ref": "#/$defs/DeviceStatusEntry"
+          }
+        }
+      }
+    },
+    "Server_state": {
+      "type": "object",
+      "description": "The full state, sent whenever anything in it changes.",
+      "additionalProperties": false,
+      "required": [
+        "v",
+        "type",
+        "state"
+      ],
+      "properties": {
+        "v": {
+          "const": 1,
+          "description": "Protocol version. Always 1 for this schema."
+        },
+        "type": {
+          "const": "state"
+        },
+        "state": {
+          "$ref": "#/$defs/State"
+        }
+      }
+    },
+    "Server_deviceConnected": {
+      "type": "object",
+      "description": "A device finished connecting.",
+      "additionalProperties": false,
+      "required": [
+        "v",
+        "type",
+        "device"
+      ],
+      "properties": {
+        "v": {
+          "const": 1,
+          "description": "Protocol version. Always 1 for this schema."
+        },
+        "type": {
+          "const": "deviceConnected"
+        },
+        "device": {
+          "$ref": "#/$defs/Device"
+        }
+      }
+    },
+    "Server_deviceLost": {
+      "type": "object",
+      "description": "A device connection dropped.",
+      "additionalProperties": false,
+      "required": [
+        "v",
+        "type",
+        "deviceId",
+        "reconnecting"
+      ],
+      "properties": {
+        "v": {
+          "const": 1,
+          "description": "Protocol version. Always 1 for this schema."
+        },
+        "type": {
+          "const": "deviceLost"
+        },
+        "deviceId": {
+          "type": "string",
+          "description": "Id of the lost device."
+        },
+        "reconnecting": {
+          "type": "boolean",
+          "description": "True when the bridge keeps trying to reconnect."
+        }
+      }
+    },
+    "Server_controlGranted": {
+      "type": "object",
+      "description": "The trainer accepted the bridge as its controller.",
+      "additionalProperties": false,
+      "required": [
+        "v",
+        "type",
+        "deviceId"
+      ],
+      "properties": {
+        "v": {
+          "const": 1,
+          "description": "Protocol version. Always 1 for this schema."
+        },
+        "type": {
+          "const": "controlGranted"
+        },
+        "deviceId": {
+          "type": "string",
+          "description": "Id of the trainer."
+        }
+      }
+    },
+    "ClientMessage": {
+      "description": "Any message a client may send.",
+      "oneOf": [
+        {
+          "$ref": "#/$defs/Client_hello"
+        },
+        {
+          "$ref": "#/$defs/Client_getState"
+        },
+        {
+          "$ref": "#/$defs/Client_scanDevices"
+        },
+        {
+          "$ref": "#/$defs/Client_connectDevice"
+        },
+        {
+          "$ref": "#/$defs/Client_disconnectDevice"
+        },
+        {
+          "$ref": "#/$defs/Client_setSource"
+        },
+        {
+          "$ref": "#/$defs/Client_setErgTarget"
+        },
+        {
+          "$ref": "#/$defs/Client_setSimulation"
+        },
+        {
+          "$ref": "#/$defs/Client_setSimulatorMode"
+        },
+        {
+          "$ref": "#/$defs/Client_setSimulatorInput"
+        }
+      ]
+    },
+    "ServerMessage": {
+      "description": "Any message the bridge may send.",
+      "oneOf": [
+        {
+          "$ref": "#/$defs/Server_welcome"
+        },
+        {
+          "$ref": "#/$defs/Server_ack"
+        },
+        {
+          "$ref": "#/$defs/Server_error"
+        },
+        {
+          "$ref": "#/$defs/Server_telemetry"
+        },
+        {
+          "$ref": "#/$defs/Server_state"
+        },
+        {
+          "$ref": "#/$defs/Server_deviceConnected"
+        },
+        {
+          "$ref": "#/$defs/Server_deviceLost"
+        },
+        {
+          "$ref": "#/$defs/Server_controlGranted"
+        }
+      ]
+    }
+  }
+}

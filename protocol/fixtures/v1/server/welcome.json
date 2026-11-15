@@ -1,0 +1,67 @@
+{
+  "v": 1,
+  "type": "welcome",
+  "replyTo": "c1",
+  "protocolVersion": 1,
+  "bridgeVersion": "0.1.0",
+  "state": {
+    "simulatorMode": true,
+    "scanning": false,
+    "devices": [
+      {
+        "id": "sim:trainer",
+        "name": "Simulated trainer",
+        "kind": "simulated",
+        "rssi": null,
+        "services": [
+          "ftms"
+        ],
+        "status": "connected",
+        "remembered": false
+      },
+      {
+        "id": "0f3c9a52-7d1e-4b8a-9c11-5e2f6a7b8c9d",
+        "name": "HRM-Pro",
+        "kind": "ble",
+        "rssi": -61,
+        "services": [
+          "heartRate"
+        ],
+        "status": "reconnecting",
+        "remembered": true
+      }
+    ],
+    "sources": {
+      "power": "sim:trainer",
+      "cadence": "sim:trainer",
+      "heartRate": null,
+      "speed": "sim:trainer",
+      "control": "sim:trainer"
+    },
+    "sourceOverrides": {
+      "power": null,
+      "cadence": null,
+      "heartRate": null,
+      "speed": null,
+      "control": null
+    },
+    "control": {
+      "deviceId": "sim:trainer",
+      "granted": true,
+      "mode": "simulation",
+      "ergWatts": null,
+      "simulation": {
+        "gradePct": 4.5,
+        "windMps": 0.5,
+        "crr": 0.004,
+        "cda": 0.32
+      }
+    },
+    "capabilities": {
+      "erg": true,
+      "simulation": true,
+      "powerMinW": 0,
+      "powerMaxW": 1500
+    }
+  }
+}

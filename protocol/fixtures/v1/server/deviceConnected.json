@@ -1,0 +1,15 @@
+{
+  "v": 1,
+  "type": "deviceConnected",
+  "device": {
+    "id": "sim:trainer",
+    "name": "Simulated trainer",
+    "kind": "simulated",
+    "rssi": null,
+    "services": [
+      "ftms"
+    ],
+    "status": "connected",
+    "remembered": false
+  }
+}

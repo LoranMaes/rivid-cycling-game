@@ -1,0 +1,9 @@
+{
+  "v": 1,
+  "type": "setSimulation",
+  "id": "c8",
+  "gradePct": 4.5,
+  "windMps": 0.5,
+  "crr": 0.004,
+  "cda": 0.32
+}

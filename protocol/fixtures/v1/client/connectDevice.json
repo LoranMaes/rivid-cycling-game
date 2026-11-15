@@ -1,0 +1,6 @@
+{
+  "v": 1,
+  "type": "connectDevice",
+  "id": "c4",
+  "deviceId": "sim:trainer"
+}

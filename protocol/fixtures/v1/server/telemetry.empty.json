@@ -1,0 +1,10 @@
+{
+  "v": 1,
+  "type": "telemetry",
+  "t": 1794310591373,
+  "powerW": null,
+  "cadenceRpm": null,
+  "heartRateBpm": null,
+  "speedKph": null,
+  "devices": []
+}

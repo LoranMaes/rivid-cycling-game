@@ -1,0 +1,15 @@
+{
+  "v": 1,
+  "type": "telemetry",
+  "t": 1794310591123,
+  "powerW": 212.5,
+  "cadenceRpm": 88.5,
+  "heartRateBpm": 143.5,
+  "speedKph": 31.2,
+  "devices": [
+    {
+      "deviceId": "sim:trainer",
+      "status": "connected"
+    }
+  ]
+}

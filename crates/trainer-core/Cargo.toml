@@ -8,3 +8,8 @@ description = "Bluetooth trainer and sensor logic: GATT codecs, simulator, hub"
 [dependencies]
 uuid.workspace = true
 thiserror.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+jsonschema = "0.61.2"

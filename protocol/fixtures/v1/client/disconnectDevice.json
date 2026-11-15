@@ -1,0 +1,6 @@
+{
+  "v": 1,
+  "type": "disconnectDevice",
+  "id": "c5",
+  "deviceId": "sim:trainer"
+}

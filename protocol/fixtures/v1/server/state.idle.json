@@ -1,0 +1,31 @@
+{
+  "v": 1,
+  "type": "state",
+  "state": {
+    "simulatorMode": false,
+    "scanning": false,
+    "devices": [],
+    "sources": {
+      "power": null,
+      "cadence": null,
+      "heartRate": null,
+      "speed": null,
+      "control": null
+    },
+    "sourceOverrides": {
+      "power": null,
+      "cadence": null,
+      "heartRate": null,
+      "speed": null,
+      "control": null
+    },
+    "control": {
+      "deviceId": null,
+      "granted": false,
+      "mode": "none",
+      "ergWatts": null,
+      "simulation": null
+    },
+    "capabilities": null
+  }
+}
