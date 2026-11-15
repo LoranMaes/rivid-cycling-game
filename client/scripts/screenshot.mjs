@@ -80,7 +80,7 @@ function client(url) {
   };
 }
 
-async function capture(shots) {
+export async function capture(shots) {
   const profile = await mkdtemp(join(tmpdir(), "world-shots-"));
   const chrome = spawn(
     CHROME,
@@ -130,10 +130,12 @@ async function capture(shots) {
   }
 }
 
-const [out, query] = process.argv.slice(2);
-if (out) {
-  await capture([[resolve(out), query ?? VIEWPOINTS["01-coastal-loop"]]]);
-} else {
-  const folder = resolve(import.meta.dirname, "../../docs/look");
-  await capture(Object.entries(VIEWPOINTS).map(([name, view]) => [join(folder, `${name}.png`), view]));
+if (import.meta.url === `file://${process.argv[1]}`) {
+  const [out, query] = process.argv.slice(2);
+  if (out) {
+    await capture([[resolve(out), query ?? VIEWPOINTS["01-coastal-loop"]]]);
+  } else {
+    const folder = resolve(import.meta.dirname, "../../docs/look");
+    await capture(Object.entries(VIEWPOINTS).map(([name, view]) => [join(folder, `${name}.png`), view]));
+  }
 }

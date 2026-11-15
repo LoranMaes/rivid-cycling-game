@@ -1,11 +1,13 @@
 // What Rivid does today, one row per thing a rider notices. Each row names a still from media.ts.
 
+import type { StillId } from "./media";
+
 export interface Feature {
   id: string;
   eyebrow: string;
   title: string;
   body: string;
-  image: "crater-morning" | "sunset" | "hairpin" | "junction" | "hud-climb" | "share-card";
+  image: StillId;
   alt: string;
 }
 
@@ -15,24 +17,24 @@ export const features: Feature[] = [
     eyebrow: "The world",
     title: "Rock, light and tarmac that read as real",
     body: "We built the island from real elevation data and covered it in scanned materials: basalt, ash, cracked asphalt. Film-style light and soft shadows finish the picture, and your computer draws every frame live as you ride.",
-    image: "crater-morning",
-    alt: "The crater rim in soft morning light, with the road curving along the edge and the sea far below.",
+    image: "world",
+    alt: "The road climbing between dark lava fields towards red cinder cones in late-afternoon light.",
   },
   {
     id: "light",
     eyebrow: "The light",
     title: "The sun keeps your hours",
     body: "Ride at seven in the morning and the island wakes with you. Ride after work and you get golden hour on the coast. The sun stands where your clock says and moves while you ride.",
-    image: "sunset",
-    alt: "The coast road at sunset, the sun low over the sea and long shadows across the tarmac.",
+    image: "light",
+    alt: "The road high on the volcano in golden evening light, curving along the slope with the sea on the horizon.",
   },
   {
     id: "trainer",
     eyebrow: "The trainer",
     title: "Feel the road in your legs",
     body: "Rivid sends the gradient under your wheels to your smart trainer, up to the steepest grade it can simulate. The coast road rolls. The volcano climb holds 6.7% and peaks at 9.5%. You shift your own gears to keep your cadence.",
-    image: "hairpin",
-    alt: "A hairpin bend on the volcano climb, the road doubling back up a slope of dark volcanic rock.",
+    image: "winding",
+    alt: "The climb seen from above, the road winding up the volcano's flank towards the crater in evening light.",
   },
   {
     id: "choice",
@@ -40,7 +42,7 @@ export const features: Feature[] = [
     title: "Choose your road at the junction",
     body: "The coastal loop runs 9.3 km along the lava coast. At the junction you decide: stay by the sea, or turn uphill for six hairpins and 568 metres of climbing to the crater rim.",
     image: "junction",
-    alt: "The junction on the coastal loop, where the climb to the volcano leaves the coast road.",
+    alt: "Rivid's ride display at the junction, 150 metres out, offering a choice: stay on the coastal loop or turn for the volcano climb.",
   },
   {
     id: "display",

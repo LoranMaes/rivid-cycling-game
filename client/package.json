@@ -12,7 +12,8 @@
     "flow": "node scripts/flow.mjs",
     "footage": "node scripts/footage.mjs",
     "demo": "node scripts/demo.mjs",
-    "route-facts": "node scripts/export-route-facts.ts"
+    "route-facts": "node scripts/export-route-facts.ts",
+    "marketing": "node scripts/marketing.mjs"
   },
   "dependencies": {
     "@fontsource-variable/archivo": "^5.3.0",
