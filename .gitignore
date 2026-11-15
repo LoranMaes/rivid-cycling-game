@@ -9,3 +9,6 @@ tools/assets/cache/
 
 # Python
 __pycache__/
+
+# Recorded videos are large; make them with "pnpm --filter client demo"
+docs/demo/*.mp4

@@ -20,6 +20,7 @@ const TYPES = {
   uint16: [0x84, 2, 0xffff],
   uint32: [0x86, 4, 0xffff_ffff],
   uint32z: [0x8c, 4, 0],
+  sint32: [0x85, 4, 0x7fff_ffff],
 } as const;
 type TypeName = keyof typeof TYPES;
 
@@ -78,6 +79,12 @@ class Writer {
     this.bytes.push(local);
     for (const [, type, value] of fields) {
       const [, size, none] = TYPES[type];
+      if (type === "sint32") {
+        // Signed: written as two's complement, which the byte-by-byte division below produces by itself.
+        const usable = value !== null && Number.isFinite(value);
+        this.put(usable ? Math.min(Math.max(Math.round(value), -0x7fff_ffff), none - 1) : none, size);
+        continue;
+      }
       const usable = value !== null && Number.isFinite(value) && value >= 0;
       this.put(usable ? Math.min(Math.round(value), type === "uint32z" ? 0xffff_ffff : none - 1) : none, size);
     }
@@ -86,6 +93,9 @@ class Writer {
 
 const scaled = (value: number | null, scale: number, offset = 0): number | null =>
   value === null ? null : (value + offset) * scale;
+/** FIT measures angles in "semicircles": 2^31 of them to 180 degrees. */
+const semicircles = (degrees: number | null | undefined): number | null =>
+  degrees === null || degrees === undefined ? null : (degrees / 180) * 2 ** 31;
 
 /**
  * @param samples one per second of the ride, oldest first
@@ -112,6 +122,8 @@ export function encodeFit(samples: readonly RideSample[], summary: RideSummary):
   for (const sample of samples) {
     writer.message(2, MESSAGE.record, [
       [253, "uint32", start + Math.round(sample.t)],
+      [0, "sint32", semicircles(sample.latDeg)],
+      [1, "sint32", semicircles(sample.lonDeg)],
       [5, "uint32", sample.distanceM * 100],
       [73, "uint32", sample.speedMps * 1000], // enhanced speed, m/s
       [78, "uint32", scaled(sample.altitudeM, 5, 500)], // enhanced altitude, m

@@ -33,8 +33,26 @@ Still open, from Saltline's list:
 Still open, ours:
 
 - Rocks only exist within about 115 m of the road. Beyond that the ground is texture on smooth shapes.
-- The sky is clear with little cloud.
 - Looking towards the sun, the far ground is pale with haze.
+
+## Since the second round of feedback (2026-11-15), not yet reviewed by a second pair of eyes
+
+The junction choice, auto-pause, the moving sun, the settings area, the start screen, the share
+picture and GPS in the .FIT file were built and tested but have not had an independent review.
+
+- The sky is worked out with light followed only once through the air, then fitted to one
+  photographed late-afternoon sky. It has no clouds, no stars and no night; midday is plain.
+- The land's own shadows now come from horizon maps at 7 m a pixel (they were 3.6 m and for one
+  sun only). Far shadow edges are softer than before.
+- Strava and Garmin Connect get the map and the numbers from the file. The title, the description
+  and the picture have to be added by hand: posting them needs Strava's API, an account system and
+  a server to hold its key, and Strava's public API does not accept photos at all.
+- The .FIT file's clock is ride time: a pause shortens the recorded day rather than leaving a gap.
+- The start screen's footage shows late light whatever the time of day chosen.
+- The junction prompt answers to the arrow keys and the mouse only; on a trainer a rider may not
+  reach either. A handlebar button or a phone remote is the real answer.
+- `tools/assets/fetch.py` still downloads the sky photograph, which is no longer used.
+- The name Rivid has only had a quick web search for clashes among cycling apps.
 
 ## The island and its roads
 
@@ -45,7 +63,7 @@ Still open, ours:
 - The road simply stops at the crater rim: no turning place, no viewpoint.
 - The junction is two strips of asphalt laid over each other. The loop's edge line runs across the
   mouth of the climb, and the climb's own lines start on top of the loop.
-- Each ride starts at its route's own start. You cannot ride from the loop onto the climb.
+- A ride can turn from the loop onto the climb at the junction, but the climb cannot be left half-way, and coming down you are put back on the loop facing the way the loop runs.
 - Cuttings up to 8 m deep near the top have plain, even faces.
 - The world is about 110 MB of files, loaded in one go when a ride starts.
 - At the junction a few points of ground stand up to 8 cm through the loop's asphalt.

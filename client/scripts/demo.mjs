@@ -1,0 +1,143 @@
+// Records a demo of the whole thing as a video: starting up, choosing a route, connecting devices,
+// riding, turning off at the junction, and the end of the ride.
+//
+//   pnpm --filter client demo
+//
+// Needs the dev server and a bridge started with `--no-ble` and without `--sim`. The screen is
+// recorded as it is drawn, in real time. Output: docs/demo/demo.mp4.
+
+import { execFileSync } from "node:child_process";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { launch, sleep } from "./chrome.mjs";
+
+const BASE = process.env.WORLD_URL ?? "http://localhost:5173/";
+const OUT = resolve(import.meta.dirname, "../../docs/demo");
+/** How long the last screen, the end of the ride, stays up. */
+const END_HOLD_S = 7;
+const WIDTH = 1512;
+const HEIGHT = 982;
+
+const frames = await mkdtemp(join(tmpdir(), "demo-"));
+const chrome = await launch({ port: 9337, width: WIDTH, height: HEIGHT });
+/** Every frame kept: its file and when it was shown, in seconds. */
+const kept = [];
+let recording = false;
+let offset = 0; // time cut out while not recording
+let pausedAt = null;
+chrome.on("Page.screencastFrame", ({ data, metadata, sessionId }) => {
+  void chrome.send("Page.screencastFrameAck", { sessionId });
+  if (!recording) return;
+  const file = join(frames, `f${String(kept.length).padStart(6, "0")}.jpg`);
+  kept.push({ file, at: metadata.timestamp - offset });
+  void writeFile(file, Buffer.from(data, "base64"));
+});
+const record = async (on) => {
+  if (on === recording) return;
+  if (on) {
+    if (pausedAt !== null) offset += Date.now() / 1000 - pausedAt;
+    recording = true;
+  } else {
+    recording = false;
+    pausedAt = Date.now() / 1000;
+  }
+};
+
+const button = (label) => `[...document.querySelectorAll("button")].find((b) => b.textContent.trim() === ${JSON.stringify(label)})`;
+const choice = (name) => `[...document.querySelectorAll('[role="radio"]')].find((b) => b.textContent.includes(${JSON.stringify(name)}))`;
+const key = (code) => `window.dispatchEvent(new KeyboardEvent("keydown", { code: ${JSON.stringify(code)} }))`;
+const click = (expression) => chrome.run(`${expression}.click()`);
+/** Sets the simulated rider's power through the developer overlay, off camera. */
+const pedal = async (watts) => {
+  await chrome.run(key("Backquote"));
+  await chrome.until(`!!document.querySelector('input[aria-label="Simulator power"]')`, 5000);
+  await chrome.run(`(() => { const s = document.querySelector('input[aria-label="Simulator power"]'); s.value = ${watts}; s.dispatchEvent(new Event("input", { bubbles: true })); })()`);
+  await sleep(300);
+  await chrome.run(key("Backquote"));
+};
+
+try {
+  await chrome.send("Page.startScreencast", { format: "jpeg", quality: 82, everyNthFrame: 1 });
+
+  // 1. Starting up.
+  await chrome.send("Page.navigate", { url: BASE });
+  await chrome.until(`!!${button("Start riding")}`);
+  // Start from a clean slate: no simulator left on by an earlier run.
+  await click(button("Set up devices"));
+  await chrome.until(`!!document.querySelector('input[aria-label="Simulator mode"]')`);
+  await chrome.run(`(() => { const s = document.querySelector('input[aria-label="Simulator mode"]'); if (s.checked) s.click(); })()`);
+  await sleep(800);
+  await chrome.send("Page.navigate", { url: BASE });
+  await chrome.until(`!!${button("Start riding")}`);
+  await sleep(1500);
+  await record(true);
+  await sleep(4500);
+
+  // 2. Choosing a route: a look at the climb, then the loop.
+  await click(choice("Volcano climb"));
+  await sleep(3800);
+  await click(choice("Coastal loop"));
+  await sleep(3200);
+
+  // 3. Connecting devices. Simulator mode stands in for the trainer and the strap.
+  await click(button("Set up devices"));
+  await sleep(1800);
+  await chrome.run(`(() => { const s = document.querySelector('input[aria-label="Simulator mode"]'); if (!s.checked) s.click(); })()`);
+  await chrome.until(`document.querySelectorAll(".device-connected").length >= 2`);
+  await sleep(2600);
+  await record(false);
+  await pedal(215);
+  await record(true);
+
+  // 4. The display settings, in passing.
+  await click(button("Display"));
+  await sleep(3000);
+  await click(button("Back"));
+  await sleep(2200);
+
+  // 5. Riding the loop from its start.
+  await click(button("Start riding"));
+  await chrome.until("window.worldReady === true");
+  await sleep(16_000);
+
+  // 6. Further round: the junction. The rider chooses the climb.
+  await record(false);
+  await chrome.send("Page.navigate", { url: `${BASE}?ride&route=loop&s=6470` });
+  await chrome.until("window.worldReady === true");
+  await sleep(1500);
+  await record(true);
+  await chrome.until(`!!document.querySelector(".hud-junction")`, 60_000);
+  await sleep(5000);
+  await chrome.run(key("ArrowRight"));
+  await chrome.until(`document.querySelector('[data-testid="hud-route"]')?.textContent === "Volcano climb"`, 90_000);
+  await sleep(9000);
+
+  // 7. The end of the ride.
+  await chrome.run(key("Escape"));
+  await chrome.until(`!!document.querySelector(".share-picture")`, 20_000);
+  await sleep(800);
+  await record(false);
+  // The recording does not always send the last change of a screen that then stands still, so the
+  // final screen is taken as a picture and held.
+  const { data } = await chrome.send("Page.captureScreenshot", { format: "jpeg", quality: 90 });
+  const last = join(frames, "last.jpg");
+  await writeFile(last, Buffer.from(data, "base64"));
+  kept.push({ file: last, at: kept.at(-1).at + 0.3 });
+  await chrome.send("Page.stopScreencast");
+  await sleep(500);
+
+  // Each frame is held until the next one was shown.
+  // A still screen sends no new frames, so the last one is held for as long as the script waited on it.
+  const list = kept.map(({ file, at }, i) => `file '${file}'\nduration ${Math.max((kept[i + 1]?.at ?? at + END_HOLD_S) - at, 0.001).toFixed(4)}`).join("\n");
+  const listFile = join(frames, "frames.txt");
+  await writeFile(listFile, `${list}\nfile '${kept.at(-1).file}'\n`);
+  await mkdir(OUT, { recursive: true });
+  execFileSync("ffmpeg", ["-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", listFile, "-vf", "fps=30,format=yuv420p",
+    "-c:v", "libx264", "-preset", "slow", "-crf", "28", "-movflags", "+faststart", "-an", join(OUT, "demo.mp4")]);
+  const seconds = kept.at(-1).at - kept[0].at + END_HOLD_S;
+  console.log(`wrote ${join(OUT, "demo.mp4")}: ${seconds.toFixed(0)} s from ${kept.length} frames (${(kept.length / seconds).toFixed(0)} a second)`);
+} finally {
+  await chrome.close();
+  await rm(frames, { recursive: true, force: true }).catch(() => {});
+}

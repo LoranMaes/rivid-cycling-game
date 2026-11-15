@@ -1,7 +1,7 @@
-# Caldera
+# Rivid
 
-An indoor cycling game: ride a photorealistic world on a smart trainer. "Caldera" is a working name;
-it lives in `client/src/brand/brand.ts`.
+An indoor cycling game: ride a photorealistic world on a smart trainer. "Rivid" (ride, vivid) is a
+working name; it lives in `client/src/brand/brand.ts`. It has not been checked against trademarks.
 
 This repository holds the trainer side (a bridge that talks to the trainer and sensors over
 Bluetooth) and a web client with a start screen, a Devices screen, a developer overlay, and the
@@ -36,6 +36,8 @@ The world and the assets are not in the repository; these two commands rebuild t
 | `pnpm world:build` | Rebuilds the island in `client/public/world/`. |
 | `pnpm assets:fetch` | Downloads and prepares the sky and materials in `client/public/assets/`. |
 | `pnpm shots` | Captures the review viewpoints into `docs/look/`. Needs the dev server running. |
+| `pnpm --filter client footage` | Records the loops of riding that play behind the start screen, from the game, into `client/public/brand/routes/`. Needs the dev server. |
+| `pnpm --filter client demo` | Records a demo video of the whole flow into `docs/demo/demo.mp4`. Needs the dev server and a bridge started with `--no-ble` and without `--sim`. |
 | `pnpm flow` | Captures every step from start-up to riding into `docs/flow/`. Needs the dev server and a bridge started with `--no-ble` and without `--sim`. |
 | `pnpm test` | Runs the Rust and client tests. |
 | `pnpm lint` | Runs clippy and the TypeScript type check. |
@@ -48,11 +50,20 @@ is ridden round and round; the climb up and back down. Esc leaves the ride.
 `http://localhost:5173/?ride&route=climb` opens a ride directly (`route=loop` for the loop, `s=4000`
 to start 4 km along it).
 
-The ride is drawn at up to 1.5 times the window's size in pixels. If frames fall below 45 a second
-the resolution comes down in steps, and goes back up when there is room.
+Coming up to the junction on the loop you are asked whether to turn onto the climb: right arrow to
+turn, left to stay, or click. At the bottom of the climb you are back on the loop.
+
+The ride pauses three seconds after you stop, and waits for your first pedal stroke at the start.
+
+The sun stands where your clock says and moves as you ride; it never gets dark (the island holds its
+first or last light). **Settings, Display** fixes the time of day instead, and sets the picture
+quality: Sharpest, Balanced or Fastest. Whatever the choice, if frames fall below 45 a second the
+resolution comes down in steps, and goes back up when there is room.
 
 Leaving a ride after more than a few seconds shows its totals, with a button to save it as a .FIT file
-for Garmin Connect or Strava. Your weight, bike weight and FTP are set under the profile button on the
+for Garmin Connect or Strava. The file carries positions (the island is placed in open Atlantic,
+west of Cape Verde), so the ride shows a map there. The same screen offers a picture of the ride on
+the island's map, a title and a description to post with it. Your weight, bike weight and FTP are set under the profile button on the
 start screen and stay on this computer.
 
 Press the backquote key (`` ` ``) to open the developer overlay: raw sensor values, sliders for the

@@ -54,4 +54,13 @@ describe("ride recorder", () => {
     expect(summary).toMatchObject({ elapsedS: 0, distanceM: 0, climbedM: 0, averagePowerW: null, maxPowerW: null });
     expect(summary.averageHeartRateBpm).toBeNull();
   });
+
+  it("keeps where each second was ridden when it is told", () => {
+    const recorder = createRecorder(new Date("2026-11-15T16:00:00"));
+    const reading = { powerW: 200, cadenceRpm: 90, heartRateBpm: 140 };
+    recorder.add(0, 0, 5, 400, reading, { latDeg: 13.5, lonDeg: -27.5 });
+    recorder.add(1, 5, 5, 400, reading);
+    expect(recorder.samples[0]).toMatchObject({ latDeg: 13.5, lonDeg: -27.5 });
+    expect(recorder.samples[1]?.latDeg ?? null).toBeNull();
+  });
 });

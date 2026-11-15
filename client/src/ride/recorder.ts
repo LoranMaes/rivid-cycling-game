@@ -11,6 +11,9 @@ export interface RideSample {
   distanceM: number;
   /** Height above the sea. */
   altitudeM: number;
+  /** Where on the globe, when known. */
+  latDeg?: number | null;
+  lonDeg?: number | null;
 }
 
 export interface RideSummary {
@@ -41,6 +44,7 @@ export interface Recorder {
     speedMps: number,
     altitudeM: number,
     reading: { powerW: number | null; cadenceRpm: number | null; heartRateBpm: number | null },
+    where?: { latDeg: number; lonDeg: number },
   ): void;
   summary(): RideSummary;
 }
@@ -59,7 +63,7 @@ export function createRecorder(startedAt: Date): Recorder {
 
   return {
     samples,
-    add(elapsedS, positionM, speedMps, altitudeM, reading) {
+    add(elapsedS, positionM, speedMps, altitudeM, reading, where) {
       if (last) {
         riddenM += Math.abs(positionM - last.positionM);
         climbedM += Math.max(altitudeM - last.altitudeM, 0);
@@ -69,7 +73,15 @@ export function createRecorder(startedAt: Date): Recorder {
       const second = Math.floor(elapsedS + 1e-6);
       if (second > recordedSecond) {
         recordedSecond = second;
-        samples.push({ t: elapsedS, ...reading, speedMps, distanceM: riddenM, altitudeM });
+        samples.push({
+          t: elapsedS,
+          ...reading,
+          speedMps,
+          distanceM: riddenM,
+          altitudeM,
+          latDeg: where?.latDeg ?? null,
+          lonDeg: where?.lonDeg ?? null,
+        });
       }
     },
     summary() {

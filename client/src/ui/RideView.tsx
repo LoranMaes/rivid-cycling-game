@@ -15,6 +15,7 @@ import { createRoute, type Route } from "../ride/route";
 import { QUALITY, type Settings } from "../settings/settings";
 import type { TrainerLink } from "../trainer/link";
 import { loadWorld } from "../world/loadWorld";
+import { toEarth } from "../world/geo";
 import { createWorldView, type WorldView } from "../world/scene";
 import { islandSun } from "../world/sun";
 import "../world/viewer"; // for the window.worldReady declaration
@@ -27,6 +28,12 @@ const HUD_INTERVAL_MS = 120;
 export interface RideResult {
   samples: RideSample[];
   summary: RideSummary;
+  /** Where the ride went, a point a second: x, z pairs in world metres. */
+  track: number[];
+  /** The roads ridden, in order. */
+  routeNames: string[];
+  /** The island's extent in the world, for drawing the ride on its map. */
+  island: { minX: number; minZ: number; sizeX: number; sizeZ: number };
 }
 
 export interface RideViewProps {
@@ -108,9 +115,13 @@ export function RideView({ link, onExit, profile, settings, routeId = null, star
       const navigator = createNavigator(routes, junctions, ride, chosen.info.id);
       const onChoose = (taking: boolean): void => navigator.choose(taking);
       const recorder = createRecorder(new Date());
+      const track: number[] = [];
+      const routeNames: string[] = [facts[chosen.info.id]?.name ?? chosen.info.name];
       leave = () =>
         onExit(
-          ride.state.elapsedS >= MIN_RIDE_S ? { samples: recorder.samples.slice(), summary: recorder.summary() } : undefined,
+          ride.state.elapsedS >= MIN_RIDE_S
+            ? { samples: recorder.samples.slice(), summary: recorder.summary(), track, routeNames, island: data.info.island }
+            : undefined,
         );
       const stats = createRideStats();
       let elevation = elevationProfile(ride.route, 160);
@@ -163,6 +174,7 @@ export function RideView({ link, onExit, profile, settings, routeId = null, star
           // Onto another road: its profile and its shape on the map.
           elevation = elevationProfile(ride.route, 160);
           outline = routeOutline(ride.route, 200);
+          routeNames.push(facts[navigator.routeId]?.name ?? navigator.routeId);
         }
         const route = ride.route;
         const here = route.at(ride.state.distanceM);
@@ -170,11 +182,20 @@ export function RideView({ link, onExit, profile, settings, routeId = null, star
           powerW: telemetry?.powerW ?? null,
           heartRateBpm: telemetry?.heartRateBpm ?? null,
         });
-        recorder.add(ride.state.elapsedS, ride.state.riddenM, ride.state.speedMps, here.y, {
-          powerW: telemetry?.powerW ?? null,
-          cadenceRpm: telemetry?.cadenceRpm ?? null,
-          heartRateBpm: telemetry?.heartRateBpm ?? null,
-        });
+        const recorded = recorder.samples.length;
+        recorder.add(
+          ride.state.elapsedS,
+          ride.state.riddenM,
+          ride.state.speedMps,
+          here.y,
+          {
+            powerW: telemetry?.powerW ?? null,
+            cadenceRpm: telemetry?.cadenceRpm ?? null,
+            heartRateBpm: telemetry?.heartRateBpm ?? null,
+          },
+          toEarth(here.x, here.z),
+        );
+        if (recorder.samples.length > recorded) track.push(here.x, here.z);
 
         // The sun stands where the rider's clock says, and moves as the ride goes on.
         world.setSun(islandSun(new Date(), settings.timeOfDay));

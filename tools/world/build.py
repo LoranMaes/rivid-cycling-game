@@ -885,6 +885,42 @@ def write_preview(h: np.ndarray, routes: list[dict], shadow: np.ndarray | None =
     full.crop((lo[1], lo[0], hi[1], hi[0])).save(OUT / "preview_roads.png")
 
 
+def write_map(h: np.ndarray, routes: list[dict], horizons: np.ndarray, colour: np.ndarray) -> None:
+    """The island from above, north up, as a picture: the base of the map a finished ride is drawn on."""
+    coarse = h[::2, ::2]
+    lava, cinder, dust = colour[..., 0], colour[..., 1], colour[..., 2]
+    rgb = np.broadcast_to(np.array([0.30, 0.26, 0.23]), coarse.shape + (3,)).copy()
+    rgb = (
+        rgb * (1 - lava[..., None] * 0.55)
+        + cinder[..., None] * np.array([0.20, 0.03, -0.03])
+        + dust[..., None] * np.array([0.14, 0.12, 0.08])
+    )
+    gy, gx = np.gradient(coarse, GRID * 2)
+    normal = np.dstack([-gx, np.ones_like(gx), -gy])
+    normal /= np.linalg.norm(normal, axis=2, keepdims=True)
+    # Lit from the north-west, as maps are, with the land's own shadows from a low western sun.
+    az, el = np.radians(315.0), np.radians(38.0)
+    light = np.array([np.sin(az) * np.cos(el), np.sin(el), -np.cos(az) * np.cos(el)])
+    lit = np.clip(normal @ light, 0, 1) * (0.55 + 0.45 * sun_shadow(horizons, 285.0, 14.0))
+    rgb = rgb * (0.3 + 1.45 * lit[..., None])
+    sea = np.array([0.055, 0.122, 0.169])  # the brand's deep sea
+    shallow = np.clip(1.0 + coarse / 14.0, 0, 1)[..., None]  # paler water close to the shore
+    rgb = np.where((coarse > 0)[..., None], rgb, sea * (1 + shallow * 0.9))
+    image = Image.fromarray((np.clip(rgb, 0, 1) ** (1 / 2.2) * 255).astype(np.uint8))
+    scale = 2048 / max(image.size)
+    image = image.resize((int(image.width * scale), int(image.height * scale)), Image.Resampling.LANCZOS)
+    # The roads, as fine pale lines.
+    from PIL import ImageDraw
+
+    draw = ImageDraw.Draw(image)
+    for route in routes:
+        points = [(c / 2 * scale, r / 2 * scale) for r, c in route["rc"][::4]]
+        if route["closed"]:
+            points.append(points[0])
+        draw.line(points, fill=(214, 206, 190), width=3, joint="curve")
+    image.save(OUT / "map.jpg", quality=86)
+
+
 def main() -> None:
     routes_only = "--routes-only" in sys.argv
     OUT.mkdir(parents=True, exist_ok=True)
@@ -917,6 +953,7 @@ def main() -> None:
     position, triangles, normal, distance = build_mesh(h, road_distance, roads)
     maps = write_maps(h, horizons, sky, colour)
     write_preview(h, routes, sun_shadow(horizons, SUN_AZIMUTH_DEG, SUN_ELEVATION_DEG), colour)
+    write_map(h, routes, horizons, colour)
 
     position.tofile(OUT / "terrain.pos.f32")
     normal.tofile(OUT / "terrain.nrm.f32")
@@ -955,7 +992,7 @@ def main() -> None:
             "sizeZ": float(h.shape[0] * GRID),
             "peakM": float(h.max()),
         },
-        "maps": {"light": "light.png", "ground": "ground.png", **maps},
+        "maps": {"light": "light.png", "ground": "ground.png", "map": "map.jpg", **maps},
         "terrain": {
             "positions": "terrain.pos.f32",
             "normals": "terrain.nrm.f32",

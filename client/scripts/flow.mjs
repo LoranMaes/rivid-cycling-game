@@ -103,6 +103,14 @@ try {
     await sleep(seconds * 1000);
   };
 
+  // Start from a clean slate: no simulator left on by an earlier run.
+  await open();
+  await until(`!!${button("Start riding")}`);
+  await run(`${button("Set up devices")}.click()`);
+  await until(`!!document.querySelector('input[aria-label="Simulator mode"]')`);
+  await run(`(() => { const s = document.querySelector('input[aria-label="Simulator mode"]'); if (s.checked) s.click(); })()`);
+  await sleep(800);
+
   // 1. Starting up: the start screen, nothing connected yet.
   await open();
   await until(`!!${button("Start riding")}`);
@@ -136,6 +144,10 @@ try {
   await run(`${button("Set up your profile")}.click()`);
   await sleep(400);
   await shot("05a-profile");
+  // How the ride looks: picture quality and the time of day on the island.
+  await run(`${button("Display")}.click()`);
+  await sleep(500);
+  await shot("05c-display");
   await run(`${button("Back")}.click()`);
   await until(`!!${button("Start riding")}`);
 
@@ -155,6 +167,11 @@ try {
   // 6. Around the island.
   await ride("loop", 600, 12);
   await shot("08-coastal-loop");
+  // Coming up to the junction, the rider is asked which way; here they choose the climb.
+  await ride("loop", 6540, 6);
+  await run(key("ArrowRight"));
+  await sleep(1500);
+  await shot("08b-junction");
   await ride("climb", 4020, 7);
   await shot("09-hairpin");
   await ride("climb", 5960, 12);

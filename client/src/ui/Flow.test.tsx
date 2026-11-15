@@ -35,6 +35,9 @@ const samples: RideSample[] = Array.from({ length: 601 }, (_, t) => ({
   altitudeM: 456 + t * 0.1,
 }));
 const result: RideResult = {
+  track: [0, 0, 400, -300, 900, -800],
+  routeNames: ["Volcano climb"],
+  island: { minX: -2000, minZ: -11000, sizeX: 14000, sizeZ: 14700 },
   samples,
   summary: {
     startedAt: new Date("2026-11-15T16:00:00"),
@@ -146,6 +149,22 @@ describe("end of a ride", () => {
     expect(screen.getByRole("button", { name: "Start riding" })).toBeTruthy();
   });
 
+  it("offers a title and a description for sharing the ride, each with a button to copy it", async () => {
+    const copied: string[] = [];
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: (text: string) => (copied.push(text), Promise.resolve()) } });
+    await finishRide();
+    expect(screen.getByTestId("share-title").textContent).toBe("Volcano climb on Rivid");
+    expect(screen.getByTestId("share-description").textContent).toBe(
+      "3.8 km and 64 m of climbing in 13 min, at 210 W on average. Ridden indoors on Rivid, on roads that exist nowhere else.",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Copy the title" }));
+    fireEvent.click(screen.getByRole("button", { name: "Copy the description" }));
+    expect(copied).toEqual([
+      "Volcano climb on Rivid",
+      "3.8 km and 64 m of climbing in 13 min, at 210 W on average. Ridden indoors on Rivid, on roads that exist nowhere else.",
+    ]);
+  });
+
   it("skips the summary for a ride abandoned at once", async () => {
     render(<App link={createFakeLink()} loadSummaries={loadSummaries} profileStore={memoryStore()} Ride={Ride} />);
     await settle();
@@ -155,7 +174,7 @@ describe("end of a ride", () => {
   });
 
   it("shows a dash for what no sensor measured", async () => {
-    const bare: RideResult = { samples: [], summary: { ...result.summary, averagePowerW: null, maxPowerW: null, averageHeartRateBpm: null, maxHeartRateBpm: null } };
+    const bare: RideResult = { ...result, samples: [], summary: { ...result.summary, averagePowerW: null, maxPowerW: null, averageHeartRateBpm: null, maxHeartRateBpm: null } };
     const NoSensors = ({ onExit }: RideViewProps) => (
       <button type="button" onClick={() => onExit(bare)}>
         finish

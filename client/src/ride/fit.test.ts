@@ -125,4 +125,22 @@ describe("encodeFit", () => {
     expect(messages.session).toHaveLength(1);
     expect(messages.record).toHaveLength(0);
   });
+
+  it("carries where on the globe each second was ridden, so the ride shows a map", () => {
+    const { samples, summary } = ride(5);
+    const placed = samples.map((sample, i) => ({ ...sample, latDeg: 13.5 - i * 0.0001, lonDeg: -27.5 + i * 0.0002 }));
+    const { record } = decode(encodeFit(placed, summary));
+    const degrees = (semicircles: number): number => (semicircles * 180) / 2 ** 31;
+    expect(degrees(record[0].positionLat)).toBeCloseTo(13.5, 5);
+    expect(degrees(record[0].positionLong)).toBeCloseTo(-27.5, 5);
+    expect(degrees(record[4].positionLat)).toBeCloseTo(13.4996, 5);
+    expect(degrees(record[4].positionLong)).toBeCloseTo(-27.4992, 5);
+  });
+
+  it("leaves the position out of a second that has none", () => {
+    const { samples, summary } = ride(3);
+    const { record } = decode(encodeFit(samples, summary));
+    expect(record[0].positionLat).toBeUndefined();
+    expect(record[0].positionLong).toBeUndefined();
+  });
 });
