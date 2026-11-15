@@ -22,6 +22,11 @@ describe("validateSettings", () => {
     expect(validateSettings({ quality: "sharp", timeOfDay: "teatime" })).toEqual({ ...DEFAULT_SETTINGS, quality: "sharp" });
   });
 
+  it("is not fooled by names every object has", () => {
+    // "toString" in {} is true; a stored value like that must not pass for a choice.
+    expect(validateSettings({ quality: "toString", timeOfDay: "constructor" })).toEqual(DEFAULT_SETTINGS);
+  });
+
   it("starts balanced, following the clock, without the frame-rate readout", () => {
     expect(DEFAULT_SETTINGS).toEqual({ quality: "balanced", timeOfDay: "clock", showFrameRate: false });
   });

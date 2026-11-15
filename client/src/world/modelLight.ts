@@ -66,11 +66,13 @@ vec3 skyIrradiance(vec3 d) {
 //   metal: 0 for paint, cloth, rubber, skin; 1 for bare metal. ao: 1 open, 0 fully hidden from the sky.
 vec3 lightSurface(vec3 albedo, float roughness, float metal, vec3 N, vec3 V, float ao) {
   float a = max(roughness * roughness, 0.003);
-  float NoV = max(dot(N, V), 1e-4);
-  float NoL = max(dot(N, uSunDir), 0.0);
+  // Clamped at both ends: rounding can push a dot product a hair past 1, and a negative number
+  // raised to a power is undefined, which would show as a black or blazing pixel.
+  float NoV = clamp(dot(N, V), 1e-4, 1.0);
+  float NoL = clamp(dot(N, uSunDir), 0.0, 1.0);
   vec3 H = normalize(V + uSunDir);
-  float NoH = max(dot(N, H), 0.0);
-  float VoH = max(dot(V, H), 0.0);
+  float NoH = clamp(dot(N, H), 0.0, 1.0);
+  float VoH = clamp(dot(V, H), 0.0, 1.0);
   vec3 f0 = mix(vec3(0.04), albedo, metal);
   vec3 fresnel = f0 + (1.0 - f0) * pow(1.0 - VoH, 5.0);
   float a2 = a * a;

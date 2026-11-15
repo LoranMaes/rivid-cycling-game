@@ -44,9 +44,11 @@ export interface SettingsStore {
 export function validateSettings(input: unknown): Settings {
   const raw = (typeof input === "object" && input !== null ? input : {}) as Record<string, unknown>;
   return {
-    quality: typeof raw.quality === "string" && raw.quality in QUALITY ? (raw.quality as Quality) : DEFAULT_SETTINGS.quality,
+    quality: typeof raw.quality === "string" && Object.hasOwn(QUALITY, raw.quality) ? (raw.quality as Quality) : DEFAULT_SETTINGS.quality,
     timeOfDay:
-      typeof raw.timeOfDay === "string" && raw.timeOfDay in TIMES_OF_DAY ? (raw.timeOfDay as TimeOfDay) : DEFAULT_SETTINGS.timeOfDay,
+      typeof raw.timeOfDay === "string" && Object.hasOwn(TIMES_OF_DAY, raw.timeOfDay)
+        ? (raw.timeOfDay as TimeOfDay)
+        : DEFAULT_SETTINGS.timeOfDay,
     showFrameRate: typeof raw.showFrameRate === "boolean" ? raw.showFrameRate : DEFAULT_SETTINGS.showFrameRate,
   };
 }
