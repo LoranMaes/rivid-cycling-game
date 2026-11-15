@@ -2,6 +2,7 @@
 
 use std::io;
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::Duration;
 
 use futures_util::{SinkExt, StreamExt};
@@ -21,14 +22,20 @@ const DEFAULT_SCAN_MS: u32 = 8_000;
 const SCAN_MS_RANGE: std::ops::RangeInclusive<u32> = 1_000..=30_000;
 const MAX_ERG_WATTS: u16 = 2_000;
 
-/// Accepts clients until the listener fails.
+/// Accepts clients until the listener fails. Web pages may connect from this machine only.
 pub async fn serve(listener: TcpListener, hub: Hub) -> io::Result<()> {
+    serve_with_origins(listener, hub, Origins::default()).await
+}
+
+/// Like [`serve`], with a say over which web origins may connect.
+pub async fn serve_with_origins(listener: TcpListener, hub: Hub, origins: Origins) -> io::Result<()> {
+    let origins = Arc::new(origins);
     loop {
         let (stream, peer) = listener.accept().await?;
-        let hub = hub.clone();
+        let (hub, origins) = (hub.clone(), origins.clone());
         tokio::spawn(async move {
             tracing::debug!(%peer, "client connected");
-            serve_client(stream, hub).await;
+            serve_client(stream, hub, &origins).await;
             tracing::debug!(%peer, "client gone");
         });
     }
@@ -52,21 +59,80 @@ pub fn spawn_config_saver(hub: &Hub, path: PathBuf) {
     });
 }
 
+/// Which web origins may open a connection.
+///
 /// A web page on another site must not be able to drive the trainer through the visitor's browser.
-/// Programs that send no Origin header (native clients, tests) are allowed.
-fn origin_allowed(origin: &str) -> bool {
+/// Programs that send no Origin header (native clients, tests) are always allowed: a program on this
+/// machine can already do whatever the bridge can.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum Origins {
+    /// Any `http` page served from this machine (`localhost` or `127.0.0.1`, any port). The default.
+    #[default]
+    LocalHttp,
+    /// These origins and no others, not even local pages. For an app that serves the game itself.
+    Only(Vec<String>),
+}
+
+impl Origins {
+    /// Exactly the origins listed, each checked with [`parse_origin`].
+    pub fn only<I, S>(origins: I) -> Result<Self, String>
+    where
+        I: IntoIterator<Item = S>,
+        S: AsRef<str>,
+    {
+        origins.into_iter().map(|origin| parse_origin(origin.as_ref())).collect::<Result<_, _>>().map(Self::Only)
+    }
+
+    /// Whether a page with this Origin header may connect.
+    pub fn allows(&self, origin: &str) -> bool {
+        match self {
+            Self::LocalHttp => local_http_origin(origin),
+            // Browsers send the scheme and host in lower case; anything else is not ours.
+            Self::Only(allowed) => allowed.iter().any(|entry| entry == origin),
+        }
+    }
+}
+
+/// Checks and normalises an origin given on the command line: `scheme://host` or `scheme://host:port`,
+/// as a browser sends it in the Origin header. Wildcards, `null`, paths and credentials are refused,
+/// so that a typing mistake cannot quietly open the bridge to more than was meant.
+pub fn parse_origin(text: &str) -> Result<String, String> {
+    let refuse = |why: &str| Err(format!("\"{text}\" is not an origin ({why}); give it as scheme://host or scheme://host:port"));
+    let Some((scheme, rest)) = text.split_once("://") else { return refuse("it has no scheme") };
+    let scheme_ok = scheme.starts_with(|first: char| first.is_ascii_alphabetic())
+        && scheme.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.'));
+    if !scheme_ok {
+        return refuse("the scheme is not valid");
+    }
+    let (host, port) = match rest.rsplit_once(':') {
+        Some((host, port)) => (host, Some(port)),
+        None => (rest, None),
+    };
+    let host_ok = !host.is_empty() && host.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '.'));
+    if !host_ok {
+        return refuse("the host is not valid");
+    }
+    if port.is_some_and(|port| port.is_empty() || port.parse::<u16>().is_err()) {
+        return refuse("the port is not a number");
+    }
+    Ok(text.to_ascii_lowercase())
+}
+
+fn local_http_origin(origin: &str) -> bool {
     let Some(host) = origin.strip_prefix("http://") else { return false };
     let host = host.split_once(':').map_or(host, |(name, port)| if port.parse::<u16>().is_ok() { name } else { host });
     matches!(host, "localhost" | "127.0.0.1")
 }
 
-// The signature, including the large error type, is dictated by tungstenite's handshake callback.
+// The large error type is dictated by tungstenite's handshake callback.
 #[allow(clippy::result_large_err)]
-fn check_origin(request: &HttpRequest, response: Response) -> Result<Response, ErrorResponse> {
-    let allowed = match request.headers().get("origin") {
+fn check_origin(origins: &Origins, request: &HttpRequest, response: Response) -> Result<Response, ErrorResponse> {
+    let origin = request.headers().get("origin");
+    let allowed = match origin {
         None => true,
-        Some(origin) => origin.to_str().is_ok_and(origin_allowed),
+        Some(origin) => origin.to_str().is_ok_and(|origin| origins.allows(origin)),
     };
+    tracing::debug!(?origin, allowed, "a client asked to connect");
     if allowed {
         return Ok(response);
     }
@@ -75,8 +141,11 @@ fn check_origin(request: &HttpRequest, response: Response) -> Result<Response, E
     Err(refusal)
 }
 
-async fn serve_client(stream: TcpStream, hub: Hub) {
-    let Ok(socket) = tokio_tungstenite::accept_hdr_async(stream, check_origin).await else { return };
+async fn serve_client(stream: TcpStream, hub: Hub, origins: &Origins) {
+    // As for `check_origin`: the callback's large error type is tungstenite's.
+    #[allow(clippy::result_large_err)]
+    let check = |request: &HttpRequest, response: Response| check_origin(origins, request, response);
+    let Ok(socket) = tokio_tungstenite::accept_hdr_async(stream, check).await else { return };
     let (mut sink, mut source) = socket.split();
     let mut events = hub.subscribe();
     // Replies come from request tasks, so a slow command never holds up telemetry.
@@ -152,12 +221,13 @@ fn handle_text(text: &str, hub: &Hub, greeted: &mut bool, replies: &mpsc::Sender
     };
     let id = message.id().to_owned();
 
-    if let ClientMessage::Hello { protocol_versions, .. } = &message {
+    if let ClientMessage::Hello { protocol_versions, client, .. } = &message {
         if !protocol_versions.contains(&PROTOCOL_VERSION) {
             let message = format!("this bridge only speaks protocol version {PROTOCOL_VERSION}");
             return Step::SendAndClose(error(Some(id), ErrorCode::UnsupportedVersion, message));
         }
         *greeted = true;
+        tracing::debug!(?client, "client welcomed");
         return Step::Send(ServerMessage::Welcome {
             reply_to: id,
             protocol_version: PROTOCOL_VERSION,
@@ -259,23 +329,87 @@ fn to_wire(event: HubEvent) -> Option<ServerMessage> {
 
 #[cfg(test)]
 mod tests {
-    use super::origin_allowed;
+    use super::{Origins, parse_origin};
+
+    const FOREIGN: [&str; 7] = [
+        "http://evil.example",
+        "https://localhost",
+        "http://localhost.evil.example",
+        "http://localhost:5173.evil.example",
+        "http://evil.example:80/http://localhost",
+        "null",
+        "",
+    ];
 
     #[test]
-    fn only_local_http_origins_are_allowed() {
+    fn only_local_http_origins_are_allowed_by_default() {
+        let origins = Origins::default();
         for origin in ["http://localhost", "http://localhost:5173", "http://127.0.0.1", "http://127.0.0.1:8080"] {
-            assert!(origin_allowed(origin), "{origin}");
+            assert!(origins.allows(origin), "{origin}");
         }
-        for origin in [
-            "http://evil.example",
-            "https://localhost",
-            "http://localhost.evil.example",
-            "http://localhost:5173.evil.example",
-            "http://evil.example:80/http://localhost",
-            "null",
-            "",
+        for origin in FOREIGN.into_iter().chain(["rivid://app"]) {
+            assert!(!origins.allows(origin), "{origin}");
+        }
+    }
+
+    #[test]
+    fn a_list_of_origins_replaces_the_default() {
+        let origins = Origins::only(["rivid://app", "http://localhost:5173"]).unwrap();
+        assert!(origins.allows("rivid://app"));
+        assert!(origins.allows("http://localhost:5173"));
+        for origin in FOREIGN.into_iter().chain([
+            // Local pages are no longer let in just for being local.
+            "http://localhost",
+            "http://localhost:5174",
+            "http://127.0.0.1:5173",
+            // Near misses of the listed origin.
+            "rivid://app.evil.example",
+            "rivid://app:80",
+            "rivid://ap",
+            "rivids://app",
+            "rivid://app/",
+        ]) {
+            assert!(!origins.allows(origin), "{origin}");
+        }
+    }
+
+    #[test]
+    fn an_empty_list_lets_no_page_in() {
+        let origins = Origins::Only(Vec::new());
+        for origin in ["http://localhost", "rivid://app", "null", ""] {
+            assert!(!origins.allows(origin), "{origin}");
+        }
+    }
+
+    #[test]
+    fn origins_are_checked_when_given() {
+        for (given, kept) in [
+            ("rivid://app", "rivid://app"),
+            ("RIVID://App", "rivid://app"),
+            ("http://localhost:5173", "http://localhost:5173"),
+            ("https://ride.example.com", "https://ride.example.com"),
         ] {
-            assert!(!origin_allowed(origin), "{origin}");
+            assert_eq!(parse_origin(given).as_deref(), Ok(kept), "{given}");
         }
+        for bad in [
+            "",
+            "*",
+            "null",
+            "rivid",
+            "://rivid",
+            "app://",
+            "app://*",
+            "rivid://app/",
+            "rivid://app/index.html",
+            "http://user@localhost",
+            "http://localhost:port",
+            "http://localhost:",
+            "http://localhost:99999",
+            "http://local host",
+            "1rivid://app",
+        ] {
+            assert!(parse_origin(bad).is_err(), "{bad:?} should be refused");
+        }
+        assert!(Origins::only(["rivid://app", "*"]).is_err());
     }
 }

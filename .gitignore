@@ -12,3 +12,6 @@ __pycache__/
 
 # Recorded videos are large; make them with "pnpm --filter client demo"
 docs/demo/*.mp4
+
+# The desktop app: the bridge staged for packaging (the packaged app itself lands in desktop/dist)
+desktop/stage/

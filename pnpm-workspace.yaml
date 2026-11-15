@@ -1,4 +1,6 @@
 packages:
   - client
+  - desktop
 onlyBuiltDependencies:
+  - electron
   - esbuild

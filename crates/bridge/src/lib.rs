@@ -3,4 +3,4 @@
 pub mod config_file;
 mod server;
 
-pub use server::{serve, spawn_config_saver};
+pub use server::{Origins, parse_origin, serve, serve_with_origins, spawn_config_saver};

@@ -4,7 +4,7 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
-use bridge::{config_file, serve, spawn_config_saver};
+use bridge::{Origins, config_file, serve, serve_with_origins, spawn_config_saver};
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{Value, json};
 use tokio::net::{TcpListener, TcpStream};
@@ -287,6 +287,24 @@ async fn foreign_origin_is_refused() {
     handshake_with_origin(&bridge.url, Some("http://127.0.0.1:5173")).await.unwrap();
     handshake_with_origin(&bridge.url, Some("http://localhost")).await.unwrap();
     handshake_with_origin(&bridge.url, None).await.unwrap();
+}
+
+#[tokio::test]
+async fn listed_origins_replace_the_local_ones() {
+    let hub = Hub::spawn(HubConfig::default(), Transports { ble: None, sim: SimTransport::new() });
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("ws://{}", listener.local_addr().unwrap());
+    tokio::spawn(serve_with_origins(listener, hub, Origins::only(["rivid://app"]).unwrap()));
+
+    handshake_with_origin(&url, Some("rivid://app")).await.unwrap();
+    // A program, which sends no Origin, is still let in.
+    handshake_with_origin(&url, None).await.unwrap();
+    for refused in ["http://localhost:5173", "http://127.0.0.1", "http://evil.example", "rivid://app.evil.example", "null"] {
+        match handshake_with_origin(&url, Some(refused)).await {
+            Err(WsError::Http(response)) => assert_eq!(response.status(), 403, "{refused}"),
+            other => panic!("{refused} should be refused with 403, got {other:?}"),
+        }
+    }
 }
 
 #[tokio::test]

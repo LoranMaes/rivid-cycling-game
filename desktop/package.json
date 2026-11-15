@@ -1,0 +1,27 @@
+{
+  "name": "rivid-desktop",
+  "productName": "Rivid",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Rivid, an indoor cycling game: the desktop app",
+  "author": "Rivid",
+  "license": "UNLICENSED",
+  "type": "module",
+  "main": "src/main.js",
+  "scripts": {
+    "dev": "node scripts/dev.mjs",
+    "start": "node scripts/prepare.mjs && electron .",
+    "prepare:app": "node scripts/prepare.mjs",
+    "build": "node scripts/prepare.mjs --release && electron-builder --config electron-builder.config.mjs --publish never",
+    "smoke": "node scripts/smoke.mjs",
+    "icons": "electron scripts/make-icons.mjs",
+    "test": "node --test test/"
+  },
+  "dependencies": {
+    "electron-updater": "6.8.11"
+  },
+  "devDependencies": {
+    "electron": "45.3.2",
+    "electron-builder": "26.18.0"
+  }
+}

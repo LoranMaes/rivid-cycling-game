@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  What the signed app may do under the hardened runtime. Applied to the app, to its helper
+  processes and to the bridge program inside it.
+-->
+<plist version="1.0">
+  <dict>
+    <!-- Chromium's JavaScript engine compiles code while it runs. -->
+    <key>com.apple.security.cs.allow-jit</key>
+    <true/>
+    <!-- The bridge talks to the trainer, power meter and heart-rate strap. -->
+    <key>com.apple.security.device.bluetooth</key>
+    <true/>
+    <!-- Voice chat. -->
+    <key>com.apple.security.device.audio-input</key>
+    <true/>
+  </dict>
+</plist>

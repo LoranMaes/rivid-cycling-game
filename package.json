@@ -11,7 +11,11 @@
     "world:build": "uv run tools/world/build.py",
     "assets:fetch": "uv run tools/assets/fetch.py",
     "shots": "pnpm --filter client shots",
-    "flow": "pnpm --filter client flow"
+    "flow": "pnpm --filter client flow",
+    "desktop:dev": "pnpm --filter rivid-desktop dev",
+    "desktop:build": "pnpm --filter rivid-desktop build",
+    "desktop:smoke": "pnpm --filter rivid-desktop smoke",
+    "desktop:test": "pnpm --filter rivid-desktop test"
   },
   "devDependencies": {
     "concurrently": "^10.0.7"
