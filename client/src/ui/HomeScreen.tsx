@@ -2,6 +2,8 @@ import { BRAND } from "../brand/brand";
 import { Logo } from "../brand/Logo";
 import type { Profile } from "../profile/profile";
 import { MIN_PROFILE_RANGE_M, type RouteSummary } from "../ride/profile";
+import { useState } from "preact/hooks";
+import { generateRoomCode, normaliseRoomCode } from "../multiplayer/protocol";
 import type { Metric, TrainerLink } from "../trainer/link";
 import { describeLight, islandSun, type TimeOfDay } from "../world/sun";
 
@@ -19,6 +21,56 @@ export interface HomeScreenProps {
   onSettings: () => void;
   /** The time of day the rider has chosen for the island. */
   timeOfDay: TimeOfDay;
+  /** The room to ride in with others, or `null` to ride alone. */
+  room: string | null;
+  onRoom: (room: string | null) => void;
+}
+
+/** Choosing who to ride with: a room is a short code, and whoever has it rides in the same world. */
+function Together({ room, onRoom }: { room: string | null; onRoom: (room: string | null) => void }) {
+  const [typed, setTyped] = useState("");
+  const [problem, setProblem] = useState(false);
+  const join = (): void => {
+    const code = normaliseRoomCode(typed);
+    setProblem(code === null);
+    if (code) onRoom(code);
+  };
+  if (room) {
+    return (
+      <div class="together">
+        <span>Riding together in room</span>
+        <b data-testid="room">{room}</b>
+        <button type="button" class="quiet" onClick={() => onRoom(null)}>
+          Leave room
+        </button>
+      </div>
+    );
+  }
+  return (
+    <div class="together">
+      <span>Ride together</span>
+      <input
+        type="text"
+        aria-label="Room code"
+        placeholder="Room code"
+        maxLength={14}
+        value={typed}
+        onInput={(event) => setTyped(event.currentTarget.value)}
+        onKeyDown={(event) => event.key === "Enter" && join()}
+      />
+      <button type="button" onClick={join}>
+        Join
+      </button>
+      <button type="button" class="quiet" onClick={() => onRoom(generateRoomCode())}>
+        New room
+      </button>
+      {problem && (
+        <p class="together-problem" role="alert">
+          A room code is 4 to 12 letters and digits.
+        </p>
+      )}
+    </div>
+  );
 }
 
 const READINESS: { metric: Metric; label: string; id: string }[] = [
@@ -77,7 +129,20 @@ function Backdrop({ routes, chosen }: { routes: RouteSummary[]; chosen: string |
   );
 }
 
-export function HomeScreen({ link, routes, routeId, onChooseRoute, profile, onRide, onDevices, onProfile, onSettings, timeOfDay }: HomeScreenProps) {
+export function HomeScreen({
+  link,
+  routes,
+  routeId,
+  onChooseRoute,
+  profile,
+  onRide,
+  onDevices,
+  onProfile,
+  onSettings,
+  timeOfDay,
+  room,
+  onRoom,
+}: HomeScreenProps) {
   const state = link.state.value;
   const online = link.status.value === "open";
   const list = Array.isArray(routes) ? routes : [];
@@ -152,6 +217,7 @@ export function HomeScreen({ link, routes, routeId, onChooseRoute, profile, onRi
             <code>pnpm world:build</code>, then reload.
           </p>
         )}
+        <Together room={room} onRoom={onRoom} />
         <div class="home-actions">
           <button type="button" class="cta" disabled={routes instanceof Error} onClick={onRide}>
             Start riding

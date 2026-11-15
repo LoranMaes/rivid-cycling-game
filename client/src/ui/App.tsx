@@ -1,5 +1,5 @@
 import type { ComponentType } from "preact";
-import { useCallback, useEffect, useState } from "preact/hooks";
+import { useCallback, useEffect, useMemo, useState } from "preact/hooks";
 import { createLocalProfileStore, type Profile, type ProfileStore } from "../profile/profile";
 import type { RouteSummary } from "../ride/profile";
 import type { LinkStatus, TrainerLink } from "../trainer/link";
@@ -38,12 +38,16 @@ export interface AppProps {
   profileStore?: ProfileStore;
   /** Where the display settings are kept. */
   settingsStore?: SettingsStore;
+  /** The relay through which riders in the same room see each other. */
+  relayUrl?: string;
   /** Hands a finished file to the browser to save. */
   saveFile?: (name: string, bytes: Uint8Array) => void;
 }
 
 const defaultProfileStore = createLocalProfileStore();
 const defaultSettingsStore = createLocalSettingsStore();
+/** A relay on this computer (`cargo run -p relay`). A hosted one is given with ?relay=wss://… */
+export const DEFAULT_RELAY_URL = "ws://127.0.0.1:8787";
 
 export function App({
   link,
@@ -54,6 +58,7 @@ export function App({
   loadSummaries = loadRouteSummaries,
   profileStore = defaultProfileStore,
   settingsStore = defaultSettingsStore,
+  relayUrl = DEFAULT_RELAY_URL,
   saveFile = downloadFile,
 }: AppProps) {
   const status = link.status.value;
@@ -64,6 +69,8 @@ export function App({
     settingsStore.save(next);
     setSettings(next);
   };
+  /** The room being ridden in with others, or `null` alone. */
+  const [room, setRoom] = useState<string | null>(null);
   const [result, setResult] = useState<RideResult | null>(null);
   /** Leaving a ride: to its summary if there is one worth showing, otherwise home. */
   const leaveRide = useCallback((finished?: RideResult) => {
@@ -85,6 +92,8 @@ export function App({
     setScreen("ride");
   };
   const goHome = useCallback(() => setScreen("home"), []);
+  // Kept the same object from render to render: a new one would look to the ride like a new room.
+  const group = useMemo(() => (room ? { url: relayUrl, room } : null), [room, relayUrl]);
 
   useEffect(() => {
     let current = true;
@@ -115,7 +124,15 @@ export function App({
           {BANNERS[status]}
         </p>
       )}
-      {showing === "ride" && <Ride link={link} onExit={leaveRide} startAtM={startAtM} profile={profile} settings={settings} routeId={routeId} />}
+      {showing === "ride" && <Ride
+          link={link}
+          onExit={leaveRide}
+          startAtM={startAtM}
+          profile={profile}
+          settings={settings}
+          routeId={routeId}
+          group={group}
+        />}
       {showing === "summary" && result && <RideSummaryScreen result={result} saveFile={saveFile} onDone={goHome} />}
       {(showing === "devices" || showing === "profile" || showing === "display") && (
         <SettingsShell tab={showing} onTab={setScreen} onBack={goHome} devicesAvailable={status === "open"}>
@@ -145,6 +162,8 @@ export function App({
           onProfile={() => setScreen("profile")}
           onSettings={() => setScreen("display")}
           timeOfDay={settings.timeOfDay}
+          room={room}
+          onRoom={setRoom}
         />
       )}
       {overlayOpen && <DevOverlay link={link} />}

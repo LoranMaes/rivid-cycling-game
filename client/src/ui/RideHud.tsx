@@ -1,3 +1,4 @@
+import { type GroupHud, GroupPanel } from "./GroupPanel";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { type ElevationProfile, MIN_PROFILE_RANGE_M } from "../ride/profile";
 import { HISTORY_SECONDS, type HistoryPoint, type RideStatsSnapshot } from "../ride/stats";
@@ -53,6 +54,10 @@ export interface RideHudProps {
   frameMs: number;
   /** Show how long a frame takes. Off unless the rider asks for it. */
   showFrameRate: boolean;
+  /** Riding together: the room and who is in it. Left out or `null` when riding alone. */
+  group?: GroupHud | null;
+  onVoice?: () => void;
+  onMute?: () => void;
 }
 
 export interface JunctionQuestion {
@@ -355,6 +360,8 @@ export function RideHud(props: RideHudProps) {
           Paused. Pedal to carry on.
         </p>
       )}
+
+      {props.group && <GroupPanel group={props.group} onVoice={props.onVoice ?? (() => {})} onMute={props.onMute ?? (() => {})} />}
 
       <div class="hud-trace">
         <Trace history={stats.history} />

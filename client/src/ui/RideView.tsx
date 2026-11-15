@@ -1,6 +1,10 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { createRideAudio, type RideAudio, type RideSoundState } from "../audio";
 import { Logo } from "../brand/Logo";
+import { type GroupChoice, type PlacedRider, placeRiders, riderColour } from "../multiplayer/group";
+import { createPeerTracker } from "../multiplayer/peers";
+import { createSession, type Session } from "../multiplayer/session";
+import { createVoice } from "../multiplayer/voice";
 import { type CameraPose, cameraPose, carryOver, easeFrom, type PoseCarry, SETTLE_S } from "../ride/camera";
 import type { Profile } from "../profile/profile";
 import { createGradeSender } from "../ride/gradeSender";
@@ -98,9 +102,16 @@ export interface RideViewProps {
   routeId?: string | null;
   /** Metres along the route to start at. For development and screenshots. */
   startAtM?: number;
+  /** The room to ride in with others, and the relay it is on; `null` or left out to ride alone. */
+  group?: GroupChoice | null;
   /** Makes the ride's sound; `null` where there is none to be had. Replaceable so tests need no sound card. */
   createAudio?: (options: { ftpW: number }) => RideAudio | null;
+  /** Joins a room on a relay. Replaceable so tests need no network. */
+  joinGroup?: (options: { url: string; room: string; name: string }) => Session;
 }
+
+/** A rider who has not given a name still needs one in a room. */
+const NAMELESS = "Rider";
 
 /** The game's own sound, where the browser can make any. */
 const browserAudio = (options: { ftpW: number }): RideAudio | null =>
@@ -117,7 +128,17 @@ const RIM_M = 600;
  * far and the ways on (carry on, save and finish, discard). While the world is still loading
  * there is no ride to pause, and Escape simply leaves.
  */
-export function RideView({ link, onExit, profile, settings, routeId = null, startAtM = 0, createAudio = browserAudio }: RideViewProps) {
+export function RideView({
+  link,
+  onExit,
+  profile,
+  settings,
+  routeId = null,
+  startAtM = 0,
+  group = null,
+  createAudio = browserAudio,
+  joinGroup = createSession,
+}: RideViewProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [message, setMessage] = useState<string | null>(null);
   /** Share of the world loaded, 0 to 1; `null` once the ride is running. */
@@ -297,6 +318,30 @@ export function RideView({ link, onExit, profile, settings, routeId = null, star
       let lapsHeard = 0;
       let directionHeard: 1 | -1 = 1;
 
+      // Riding together: this rider's place goes to the room, and the others' places come back.
+      const session = group ? joinGroup({ url: group.url, room: group.room, name: profile.name || NAMELESS }) : null;
+      const tracker = session ? createPeerTracker((id) => routes[id]) : null;
+      // Voice is by distance: riders close by are heard. It asks for the microphone only when switched on.
+      const voice = session ? createVoice({ session }) : null;
+      cleanups.push(() => {
+        voice?.dispose();
+        session?.leave();
+      });
+      let others: PlacedRider[] = [];
+      const onVoice = (): void => void voice?.enable();
+      const onMute = (): void => voice?.setMuted(!voice.muted.peek());
+      const groupHud = (): RideHudProps["group"] =>
+        session && group
+          ? {
+              room: group.room,
+              status: session.status.peek(),
+              problem: session.error.peek()?.message ?? null,
+              riders: session.roster.peek().map((rider) => ({ id: rider.id, name: rider.name, colour: riderColour(rider.colour) })),
+              voice: voice?.status.peek() ?? "unavailable",
+              muted: voice?.muted.peek() ?? false,
+            }
+          : null;
+
       // Changing roads, the view swings across from where it was instead of snapping.
       let shown: CameraPose | null = null;
       let carried: { carry: PoseCarry; before: CameraPose; atMs: number } | null = null;
@@ -346,6 +391,24 @@ export function RideView({ link, onExit, profile, settings, routeId = null, star
             toEarth(here.x, here.z),
           );
           if (recorder.samples.length > recorded) track.push(here.x, here.z);
+        }
+
+        if (session && tracker) {
+          session.send({
+            route: navigator.routeId,
+            distanceM: ride.state.distanceM,
+            direction: ride.state.direction,
+            speedMps: ride.state.speedMps,
+            powerW: telemetry?.powerW ?? 0,
+            cadenceRpm: telemetry?.cadenceRpm ?? 0,
+            heartRateBpm: telemetry?.heartRateBpm ?? null,
+            paused: held || ride.state.paused,
+          });
+          others = placeRiders(tracker.update(session.peers.peek(), session.now()), session.roster.peek(), routes, here);
+          // Riders who cannot be placed (not on a road yet, or gone quiet) are not heard.
+          for (const rider of session.roster.peek()) {
+            voice?.setDistance(rider.id, others.find((other) => other.id === rider.id)?.distanceM ?? null);
+          }
         }
 
         // The sun stands where the rider's clock says, and moves as the ride goes on.
@@ -421,6 +484,10 @@ export function RideView({ link, onExit, profile, settings, routeId = null, star
             live,
             frameMs,
             showFrameRate: settings.showFrameRate,
+            others: others.map((rider) => ({ x: rider.position[0], z: rider.position[2], colour: rider.colour, name: rider.name })),
+            group: groupHud(),
+            onVoice,
+            onMute,
           });
         }
         frameRequest = requestAnimationFrame(frame);
@@ -437,7 +504,7 @@ export function RideView({ link, onExit, profile, settings, routeId = null, star
       // The menu belongs to the ride that opened it: it must not outlive that ride and act on another.
       setMenu(null);
     };
-  }, [link, onExit, startAtM, profile, routeId, settings]);
+  }, [link, onExit, startAtM, profile, routeId, settings, group, joinGroup, createAudio]);
 
   return (
     <div class="ride">

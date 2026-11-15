@@ -7,7 +7,10 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/preact";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DEFAULT_PROFILE } from "../profile/profile";
+import { signal } from "@preact/signals";
 import type { RideAudio, RideSoundState, Volumes } from "../audio";
+import type { RiderState } from "../multiplayer/protocol";
+import type { Peer, RosterEntry, Session } from "../multiplayer/session";
 import { DEFAULT_SETTINGS } from "../settings/settings";
 import type { WorldData } from "../world/loadWorld";
 import { type CameraPose, carryOver, easeFrom, SETTLE_S } from "../ride/camera";
@@ -358,5 +361,111 @@ describe("sound", () => {
     await settle();
     pass(5);
     expect(text("hud-time")).toBe("0:04");
+  });
+});
+
+describe("riding together", () => {
+  /** A stand-in for the room: notes what this rider reports, and lets the test put others in it. */
+  function room() {
+    const sent: RiderState[] = [];
+    const left = { times: 0 };
+    const roster = signal<readonly RosterEntry[]>([]);
+    const peers = signal<readonly Peer[]>([]);
+    const session: Session = {
+      status: signal("open"),
+      error: signal(null),
+      self: signal({ id: "me", name: "Me", colour: 0, room: "K7QF2M" }),
+      peers,
+      roster,
+      chat: signal([]),
+      now: () => performance.now(),
+      send: (state) => void sent.push({ ...state }),
+      sendChat: () => false,
+      sendSignal: () => false,
+      onSignal: () => () => {},
+      leave: () => void (left.times += 1),
+    };
+    const joined: { url: string; room: string; name: string }[] = [];
+    const joinGroup = (options: { url: string; room: string; name: string }): Session => {
+      joined.push(options);
+      return session;
+    };
+    /** Puts Ann on the road, 300 m along, riding at 8 m/s. */
+    const annArrives = (): void => {
+      roster.value = [{ id: "a", name: "Ann", colour: 3 }];
+      const state = { route: "coast", distanceM: 300, direction: 1 as const, speedMps: 8, powerW: 180, cadenceRpm: 85, heartRateBpm: null, paused: false, t: 0 };
+      peers.value = [{ id: "a", name: "Ann", colour: 3, state, receivedAt: performance.now() }];
+    };
+    return { sent, left, joined, joinGroup, annArrives };
+  }
+
+  async function ridingIn(group: ReturnType<typeof room>) {
+    const view = render(
+      <RideView
+        link={link}
+        onExit={onExit}
+        profile={{ ...DEFAULT_PROFILE, name: "Loran" }}
+        settings={DEFAULT_SETTINGS}
+        group={{ url: "ws://relay.test:8787", room: "K7QF2M" }}
+        joinGroup={group.joinGroup}
+        createAudio={() => null}
+      />,
+    );
+    await settle();
+    await act(async () => world.finishLoading?.(island()));
+    await settle();
+    return view;
+  }
+
+  it("joins the room under the rider's own name", async () => {
+    const group = room();
+    await ridingIn(group);
+    expect(group.joined).toEqual([{ url: "ws://relay.test:8787", room: "K7QF2M", name: "Loran" }]);
+  });
+
+  it("tells the room where the rider is, every frame", async () => {
+    const group = room();
+    await ridingIn(group);
+    pass(20);
+    const now = group.sent.at(-1);
+    expect(group.sent.length).toBeGreaterThan(600);
+    expect(now).toMatchObject({ route: "coast", direction: 1, powerW: 200, cadenceRpm: 90, heartRateBpm: 140, paused: false });
+    expect(now?.distanceM).toBeGreaterThan(50);
+    expect(now?.speedMps).toBeGreaterThan(3);
+  });
+
+  it("tells the room when the rider has paused", async () => {
+    const group = room();
+    await ridingIn(group);
+    pass(10);
+    escape();
+    pass(1);
+    expect(group.sent.at(-1)?.paused).toBe(true);
+  });
+
+  it("shows who else is riding", async () => {
+    const group = room();
+    await ridingIn(group);
+    pass(1);
+    expect(screen.getByTestId("group-status").textContent).toBe("Only you so far");
+    act(() => group.annArrives());
+    pass(1);
+    expect(screen.getByTestId("group-status").textContent).toBe("2 riding");
+    expect(screen.getByRole("list").textContent).toBe("Ann");
+  });
+
+  it("leaves the room when the ride ends", async () => {
+    const group = room();
+    const view = await ridingIn(group);
+    pass(1);
+    view.unmount();
+    pass(0.1);
+    expect(group.left.times).toBe(1);
+  });
+
+  it("shows no room when riding alone", async () => {
+    await startRiding();
+    pass(1);
+    expect(screen.queryByTestId("group-room")).toBeNull();
   });
 });
