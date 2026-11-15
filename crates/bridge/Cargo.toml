@@ -1,0 +1,23 @@
+[package]
+name = "bridge"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+description = "WebSocket server that exposes trainer-core to game clients"
+
+[dependencies]
+trainer-core = { path = "../trainer-core" }
+tokio.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tracing.workspace = true
+tokio-tungstenite = "0.30.0"
+futures-util = "0.3.34"
+toml = "1.2.1"
+directories = "6.0.0"
+tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
+clap = { version = "4.6.7", features = ["derive"] }
+
+[dev-dependencies]
+jsonschema = "0.61.2"
+tempfile = "3.27.0"
