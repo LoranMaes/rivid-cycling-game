@@ -133,6 +133,13 @@ try {
   await sleep(500);
   await shot("05-ready-to-ride");
 
+  // The rider's own numbers.
+  await run(`${button("Set up your profile")}.click()`);
+  await sleep(400);
+  await shot("05a-profile");
+  await run(`${button("Back")}.click()`);
+  await until(`!!${button("Start riding")}`);
+
   // 5. Starting the ride: the world loads.
   await run(`${button("Start riding")}.click()`);
   await sleep(250);
@@ -151,6 +158,11 @@ try {
   // Starting near the top: the rider reaches the end, turns round and descends.
   await ride(1010, 24);
   await shot("11-descending");
+
+  // 7. Leaving the ride: its totals, and the file for Garmin Connect or Strava.
+  await run(key("Escape"));
+  await sleep(600);
+  await shot("12-ride-complete");
 
   cdp.close();
 } finally {

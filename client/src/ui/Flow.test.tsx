@@ -1,0 +1,170 @@
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/preact";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { DEFAULT_PROFILE, type Profile, type ProfileStore } from "../profile/profile";
+import { summariseRoute } from "../ride/profile";
+import type { RideSample } from "../ride/recorder";
+import { createRoute } from "../ride/route";
+import { App } from "./App";
+import type { RideResult, RideViewProps } from "./RideView";
+import { createFakeLink } from "./testing/fakeLink";
+
+afterEach(cleanup);
+
+const route = (() => {
+  const samples = new Float32Array(1001 * 3);
+  for (let i = 0; i <= 1000; i++) samples.set([i, 400 + i * 0.06, 0], i * 3);
+  return createRoute(samples, 1);
+})();
+const loadSummary = () => Promise.resolve(summariseRoute(route, "Rim road"));
+const settle = (): Promise<void> => act(async () => {});
+
+function memoryStore(initial: Profile = DEFAULT_PROFILE): ProfileStore & { saved: Profile[] } {
+  let current = initial;
+  const saved: Profile[] = [];
+  return { saved, load: () => current, save: (profile) => void (saved.push(profile), (current = profile)) };
+}
+
+const samples: RideSample[] = Array.from({ length: 601 }, (_, t) => ({
+  t,
+  powerW: 210,
+  cadenceRpm: 88,
+  heartRateBpm: 142,
+  speedMps: 5,
+  distanceM: t * 5,
+  altitudeM: 456 + t * 0.1,
+}));
+const result: RideResult = {
+  samples,
+  summary: {
+    startedAt: new Date("2026-11-15T16:00:00"),
+    elapsedS: 754,
+    distanceM: 3770,
+    climbedM: 64.4,
+    averagePowerW: 209.6,
+    maxPowerW: 412,
+    averageHeartRateBpm: 141.7,
+    maxHeartRateBpm: 163,
+    averageCadenceRpm: 88,
+    averageSpeedMps: 5,
+  },
+};
+
+/** A stand-in ride with two ways out: a finished ride, and one abandoned at once. */
+const Ride = ({ onExit, profile }: RideViewProps) => (
+  <div>
+    <p data-testid="ride-mass">{profile.riderKg + profile.bikeKg}</p>
+    <button type="button" onClick={() => onExit(result)}>
+      finish
+    </button>
+    <button type="button" onClick={() => onExit()}>
+      abandon
+    </button>
+  </div>
+);
+
+describe("profile", () => {
+  it("shows the rider on the start screen and lets them change their numbers", async () => {
+    const store = memoryStore({ ...DEFAULT_PROFILE, name: "Loran", riderKg: 72 });
+    render(<App link={createFakeLink()} loadSummary={loadSummary} profileStore={store} />);
+    await settle();
+    fireEvent.click(screen.getByRole("button", { name: "Loran, 72 kg" }));
+    expect(screen.getByRole("heading", { name: "Your profile" })).toBeTruthy();
+
+    fireEvent.input(screen.getByRole("spinbutton", { name: "Your weight (kg)" }), { target: { value: "68.5" } });
+    fireEvent.input(screen.getByRole("spinbutton", { name: "FTP (W)" }), { target: { value: "290" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(store.saved).toEqual([{ ...DEFAULT_PROFILE, name: "Loran", riderKg: 68.5, ftpW: 290 }]);
+    expect(screen.getByRole("button", { name: "Loran, 68.5 kg" })).toBeTruthy();
+  });
+
+  it("invites a rider without a profile to set one up", async () => {
+    render(<App link={createFakeLink()} loadSummary={loadSummary} profileStore={memoryStore()} />);
+    await settle();
+    expect(screen.getByRole("button", { name: "Set up your profile" })).toBeTruthy();
+  });
+
+  it("keeps out-of-range entries within limits and Back discards changes", async () => {
+    const store = memoryStore();
+    render(<App link={createFakeLink()} loadSummary={loadSummary} profileStore={store} />);
+    await settle();
+    fireEvent.click(screen.getByRole("button", { name: "Set up your profile" }));
+    fireEvent.input(screen.getByRole("spinbutton", { name: "Your weight (kg)" }), { target: { value: "900" } });
+    fireEvent.click(screen.getByRole("button", { name: "Back" }));
+    expect(store.saved).toEqual([]);
+
+    fireEvent.click(screen.getByRole("button", { name: "Set up your profile" }));
+    fireEvent.input(screen.getByRole("spinbutton", { name: "Your weight (kg)" }), { target: { value: "900" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(store.saved[0]?.riderKg).toBe(200);
+  });
+
+  it("rides with the profile's weights", async () => {
+    const store = memoryStore({ ...DEFAULT_PROFILE, riderKg: 70, bikeKg: 7.5 });
+    render(<App link={createFakeLink()} loadSummary={loadSummary} profileStore={store} Ride={Ride} />);
+    await settle();
+    fireEvent.click(screen.getByRole("button", { name: "Start riding" }));
+    expect(screen.getByTestId("ride-mass").textContent).toBe("77.5");
+  });
+});
+
+describe("end of a ride", () => {
+  async function finishRide(saveFile = vi.fn()) {
+    render(<App link={createFakeLink()} loadSummary={loadSummary} profileStore={memoryStore()} Ride={Ride} saveFile={saveFile} />);
+    await settle();
+    fireEvent.click(screen.getByRole("button", { name: "Start riding" }));
+    fireEvent.click(screen.getByRole("button", { name: "finish" }));
+    return saveFile;
+  }
+
+  it("shows the ride's totals", async () => {
+    await finishRide();
+    expect(screen.getByRole("heading", { name: "Ride complete" })).toBeTruthy();
+    const value = (id: string): string => screen.getByTestId(id).textContent ?? "";
+    expect(value("summary-time")).toBe("12:34");
+    expect(value("summary-distance")).toBe("3.77 km");
+    expect(value("summary-climbed")).toBe("64 m");
+    expect(value("summary-power")).toBe("210 W");
+    expect(value("summary-max-power")).toBe("412 W");
+    expect(value("summary-heart-rate")).toBe("142 bpm");
+    expect(value("summary-speed")).toBe("18.0 km/h");
+  });
+
+  it("saves a .FIT file named after the ride", async () => {
+    const saveFile = await finishRide();
+    fireEvent.click(screen.getByRole("button", { name: "Save .FIT file" }));
+    expect(saveFile).toHaveBeenCalledTimes(1);
+    const [name, bytes] = saveFile.mock.calls[0] as [string, Uint8Array];
+    expect(name).toBe("caldera-2026-11-15-1600.fit");
+    expect(new TextDecoder().decode(bytes.slice(8, 12))).toBe(".FIT");
+    expect(screen.getByText(/Saved caldera-2026-11-15-1600.fit/)).toBeTruthy();
+  });
+
+  it("Done returns to the start screen", async () => {
+    await finishRide();
+    fireEvent.click(screen.getByRole("button", { name: "Done" }));
+    expect(screen.getByRole("button", { name: "Start riding" })).toBeTruthy();
+  });
+
+  it("skips the summary for a ride abandoned at once", async () => {
+    render(<App link={createFakeLink()} loadSummary={loadSummary} profileStore={memoryStore()} Ride={Ride} />);
+    await settle();
+    fireEvent.click(screen.getByRole("button", { name: "Start riding" }));
+    fireEvent.click(screen.getByRole("button", { name: "abandon" }));
+    expect(screen.getByRole("button", { name: "Start riding" })).toBeTruthy();
+  });
+
+  it("shows a dash for what no sensor measured", async () => {
+    const bare: RideResult = { samples: [], summary: { ...result.summary, averagePowerW: null, maxPowerW: null, averageHeartRateBpm: null, maxHeartRateBpm: null } };
+    const NoSensors = ({ onExit }: RideViewProps) => (
+      <button type="button" onClick={() => onExit(bare)}>
+        finish
+      </button>
+    );
+    render(<App link={createFakeLink()} loadSummary={loadSummary} profileStore={memoryStore()} Ride={NoSensors} />);
+    await settle();
+    fireEvent.click(screen.getByRole("button", { name: "Start riding" }));
+    fireEvent.click(screen.getByRole("button", { name: "finish" }));
+    expect(screen.getByTestId("summary-power").textContent).toBe("– W");
+    expect(screen.getByTestId("summary-heart-rate").textContent).toBe("– bpm");
+  });
+});

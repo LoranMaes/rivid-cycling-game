@@ -44,6 +44,10 @@ folder is now found with a few lines of our own.
 
 Development-only tools (Vite, vitest, TypeScript, testing libraries, `jsonschema`) are not shipped.
 
+`@garmin/fitsdk` is used in tests only, to read back the .FIT files our own encoder writes. It is under
+Garmin's FIT SDK licence, not an open-source one, and is deliberately not part of what ships: the
+encoder in `client/src/ride/fit.ts` is ours.
+
 ## How to recheck
 
 ```sh

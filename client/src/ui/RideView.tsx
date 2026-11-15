@@ -2,11 +2,13 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { FIRST_ROUTE_NAME } from "../brand/brand";
 import { Logo } from "../brand/Logo";
 import { cameraPose } from "../ride/camera";
+import type { Profile } from "../profile/profile";
 import { createGradeSender } from "../ride/gradeSender";
 import { elevationProfile, routeOutline } from "../ride/profile";
 import { createRideStats } from "../ride/stats";
 import { RideHud, type RideHudProps } from "./RideHud";
 import { DEFAULT_RIDE_PARAMS } from "../ride/physics";
+import { createRecorder, type RideSample, type RideSummary } from "../ride/recorder";
 import { createRide } from "../ride/rideLoop";
 import { createRoute } from "../ride/route";
 import type { TrainerLink } from "../trainer/link";
@@ -14,22 +16,29 @@ import { loadWorld } from "../world/loadWorld";
 import { createWorldView, type WorldView } from "../world/scene";
 import "../world/viewer"; // for the window.worldReady declaration
 
-/** Rider and bike, until the profile screen exists. */
-const DEFAULT_RIDER_KG = 75;
-const DEFAULT_TOTAL_MASS_KG = DEFAULT_RIDER_KG + 8;
+/** A ride shorter than this is not worth a summary. */
+const MIN_RIDE_S = 5;
 /** Render at most this many pixels per CSS pixel; full Retina resolution costs more than it shows. */
 const MAX_PIXEL_RATIO = 1.5;
 const HUD_INTERVAL_MS = 120;
 
+/** A finished ride: every second of it, and its totals. */
+export interface RideResult {
+  samples: RideSample[];
+  summary: RideSummary;
+}
+
 export interface RideViewProps {
   link: TrainerLink;
-  onExit: () => void;
+  /** Called when the rider leaves, with the ride if there was enough of one to keep. */
+  onExit: (result?: RideResult) => void;
+  profile: Profile;
   /** Metres along the route to start at. For development and screenshots. */
   startAtM?: number;
 }
 
 /** The world, ridden from the trainer's power. Escape leaves. */
-export function RideView({ link, onExit, startAtM = 0 }: RideViewProps) {
+export function RideView({ link, onExit, profile, startAtM = 0 }: RideViewProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [message, setMessage] = useState<string | null>(null);
   /** Share of the world loaded, 0 to 1; `null` once the ride is running. */
@@ -44,8 +53,10 @@ export function RideView({ link, onExit, startAtM = 0 }: RideViewProps) {
     let view: WorldView | null = null;
     const cleanups: (() => void)[] = [];
 
+    // Until the world is loaded there is no ride to hand back.
+    let leave = (): void => onExit();
     const onKey = (event: KeyboardEvent): void => {
-      if (event.code === "Escape") onExit();
+      if (event.code === "Escape") leave();
     };
     window.addEventListener("keydown", onKey);
     cleanups.push(() => window.removeEventListener("keydown", onKey));
@@ -63,9 +74,14 @@ export function RideView({ link, onExit, startAtM = 0 }: RideViewProps) {
       const world = createWorldView(canvas, data);
       view = world;
       const route = createRoute(data.road, data.info.road.spacingM);
-      const ride = createRide(route, { ...DEFAULT_RIDE_PARAMS, massKg: DEFAULT_TOTAL_MASS_KG }, startAtM);
+      const ride = createRide(route, { ...DEFAULT_RIDE_PARAMS, massKg: profile.riderKg + profile.bikeKg }, startAtM);
+      const recorder = createRecorder(new Date());
+      leave = () =>
+        onExit(
+          ride.state.elapsedS >= MIN_RIDE_S ? { samples: recorder.samples.slice(), summary: recorder.summary() } : undefined,
+        );
       const stats = createRideStats();
-      const profile = elevationProfile(route, 160);
+      const elevation = elevationProfile(route, 160);
       const outline = routeOutline(route, 200);
 
       const resize = (): void =>
@@ -95,6 +111,11 @@ export function RideView({ link, onExit, startAtM = 0 }: RideViewProps) {
           powerW: telemetry?.powerW ?? null,
           heartRateBpm: telemetry?.heartRateBpm ?? null,
         });
+        recorder.add(ride.state.elapsedS, ride.state.distanceM, ride.state.speedMps, here.y, {
+          powerW: telemetry?.powerW ?? null,
+          cadenceRpm: telemetry?.cadenceRpm ?? null,
+          heartRateBpm: telemetry?.heartRateBpm ?? null,
+        });
 
         const pose = cameraPose(route, ride.state);
         world.camera.position.set(...pose.position);
@@ -121,9 +142,9 @@ export function RideView({ link, onExit, startAtM = 0 }: RideViewProps) {
             elapsedS: ride.state.elapsedS,
             routeLengthM: route.length,
             routeName: FIRST_ROUTE_NAME,
-            riderKg: DEFAULT_RIDER_KG,
+            riderKg: profile.riderKg,
             stats: stats.snapshot(),
-            profile,
+            profile: elevation,
             outline,
             frameMs,
           });
@@ -140,7 +161,7 @@ export function RideView({ link, onExit, startAtM = 0 }: RideViewProps) {
       for (const cleanup of cleanups) cleanup();
       view?.dispose();
     };
-  }, [link, onExit, startAtM]);
+  }, [link, onExit, startAtM, profile]);
 
   return (
     <div class="ride">

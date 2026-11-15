@@ -42,6 +42,10 @@ In the client, press **Ride** to ride the stretch. Power from the trainer (or th
 you along the road, and the road's gradient is sent back to the trainer. The stretch is ridden up
 and back down. Esc returns to the Devices screen. `http://localhost:5173/?ride` opens the ride directly.
 
+Leaving a ride after more than a few seconds shows its totals, with a button to save it as a .FIT file
+for Garmin Connect or Strava. Your weight, bike weight and FTP are set under the profile button on the
+start screen and stay on this computer.
+
 Press the backquote key (`` ` ``) to open the developer overlay: raw sensor values, sliders for the
 ERG target, the gradient and the simulator's power, and a physics check.
 

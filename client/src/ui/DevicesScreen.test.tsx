@@ -131,7 +131,7 @@ describe("Devices screen", () => {
 
   it("the Ride button opens the ride, and leaving it returns to the start screen", () => {
     const Ride = ({ onExit }: { onExit: () => void }) => (
-      <button type="button" onClick={onExit}>
+      <button type="button" onClick={() => onExit()}>
         stub ride
       </button>
     );

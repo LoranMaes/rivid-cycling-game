@@ -1,12 +1,15 @@
 import type { ComponentType } from "preact";
 import { useCallback, useEffect, useState } from "preact/hooks";
+import { createLocalProfileStore, type Profile, type ProfileStore } from "../profile/profile";
 import type { RouteSummary } from "../ride/profile";
 import type { LinkStatus, TrainerLink } from "../trainer/link";
 import { loadRouteSummary } from "../world/loadRouteSummary";
 import { DevicesScreen } from "./DevicesScreen";
 import { DevOverlay } from "./DevOverlay";
 import { HomeScreen } from "./HomeScreen";
-import { RideView, type RideViewProps } from "./RideView";
+import { ProfileScreen } from "./ProfileScreen";
+import { downloadFile, RideSummaryScreen } from "./RideSummaryScreen";
+import { type RideResult, RideView, type RideViewProps } from "./RideView";
 
 const BANNERS: Record<Exclude<LinkStatus, "open">, string> = {
   connecting: "Bridge offline, retrying…",
@@ -14,7 +17,7 @@ const BANNERS: Record<Exclude<LinkStatus, "open">, string> = {
   incompatible: "This bridge version is not supported",
 };
 
-export type Screen = "home" | "devices" | "ride";
+export type Screen = "home" | "devices" | "profile" | "ride" | "summary";
 
 export interface AppProps {
   link: TrainerLink;
@@ -26,11 +29,32 @@ export interface AppProps {
   startAtM?: number;
   /** Reads the route's facts for the start screen. Replaceable for tests. */
   loadSummary?: () => Promise<RouteSummary>;
+  /** Where the rider's profile is kept. */
+  profileStore?: ProfileStore;
+  /** Hands a finished file to the browser to save. */
+  saveFile?: (name: string, bytes: Uint8Array) => void;
 }
 
-export function App({ link, start = "home", Ride = RideView, startAtM = 0, loadSummary = loadRouteSummary }: AppProps) {
+const defaultProfileStore = createLocalProfileStore();
+
+export function App({
+  link,
+  start = "home",
+  Ride = RideView,
+  startAtM = 0,
+  loadSummary = loadRouteSummary,
+  profileStore = defaultProfileStore,
+  saveFile = downloadFile,
+}: AppProps) {
   const status = link.status.value;
   const [screen, setScreen] = useState<Screen>(start);
+  const [profile, setProfile] = useState<Profile>(() => profileStore.load());
+  const [result, setResult] = useState<RideResult | null>(null);
+  /** Leaving a ride: to its summary if there is one worth showing, otherwise home. */
+  const leaveRide = useCallback((finished?: RideResult) => {
+    setResult(finished ?? null);
+    setScreen(finished ? "summary" : "home");
+  }, []);
   const [overlayOpen, setOverlayOpen] = useState(false);
   const [summary, setSummary] = useState<RouteSummary | Error | null>(null);
   const goHome = useCallback(() => setScreen("home"), []);
@@ -64,10 +88,29 @@ export function App({ link, start = "home", Ride = RideView, startAtM = 0, loadS
           {BANNERS[status]}
         </p>
       )}
-      {showing === "ride" && <Ride link={link} onExit={goHome} startAtM={startAtM} />}
+      {showing === "ride" && <Ride link={link} onExit={leaveRide} startAtM={startAtM} profile={profile} />}
+      {showing === "summary" && result && <RideSummaryScreen result={result} saveFile={saveFile} onDone={goHome} />}
+      {showing === "profile" && (
+        <ProfileScreen
+          profile={profile}
+          onBack={goHome}
+          onSave={(next) => {
+            profileStore.save(next);
+            setProfile(next);
+            setScreen("home");
+          }}
+        />
+      )}
       {showing === "devices" && <DevicesScreen link={link} onRide={() => setScreen("ride")} onBack={goHome} />}
       {showing === "home" && (
-        <HomeScreen link={link} summary={summary} onRide={() => setScreen("ride")} onDevices={() => setScreen("devices")} />
+        <HomeScreen
+          link={link}
+          summary={summary}
+          profile={profile}
+          onRide={() => setScreen("ride")}
+          onDevices={() => setScreen("devices")}
+          onProfile={() => setScreen("profile")}
+        />
       )}
       {overlayOpen && <DevOverlay link={link} />}
     </div>

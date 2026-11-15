@@ -1,5 +1,6 @@
 import { BRAND } from "../brand/brand";
 import { Logo } from "../brand/Logo";
+import type { Profile } from "../profile/profile";
 import type { RouteSummary } from "../ride/profile";
 import type { Metric, TrainerLink } from "../trainer/link";
 
@@ -7,8 +8,10 @@ export interface HomeScreenProps {
   link: TrainerLink;
   /** The route's facts; `null` while loading; an Error when the world has not been built. */
   summary: RouteSummary | Error | null;
+  profile: Profile;
   onRide: () => void;
   onDevices: () => void;
+  onProfile: () => void;
 }
 
 const READINESS: { metric: Metric; label: string; id: string }[] = [
@@ -35,7 +38,7 @@ function ProfileStrip({ summary }: { summary: RouteSummary }) {
 }
 
 /** The first screen: what you are about to ride, whether your devices are ready, and one way in. */
-export function HomeScreen({ link, summary, onRide, onDevices }: HomeScreenProps) {
+export function HomeScreen({ link, summary, profile, onRide, onDevices, onProfile }: HomeScreenProps) {
   const state = link.state.value;
   const online = link.status.value === "open";
   const route = summary instanceof Error || summary === null ? null : summary;
@@ -46,6 +49,9 @@ export function HomeScreen({ link, summary, onRide, onDevices }: HomeScreenProps
     <main class="home">
       <header class="home-header">
         <Logo size={44} />
+        <button type="button" class="quiet" onClick={onProfile}>
+          {profile.name ? `${profile.name}, ${profile.riderKg} kg` : "Set up your profile"}
+        </button>
       </header>
 
       <section class="home-route">
