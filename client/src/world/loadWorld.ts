@@ -1,11 +1,10 @@
 // Loads everything the renderer needs: the island built by tools/world/build.py and the
-// materials and sky prepared by tools/assets/fetch.py.
+// materials prepared by tools/assets/fetch.py. The sky is not loaded: it is worked out (atmosphere.ts).
 
 import * as THREE from "three";
-import { HDRLoader } from "three/addons/loaders/HDRLoader.js";
 
 /** The version of world.json this client reads. Older worlds must be rebuilt. */
-export const WORLD_VERSION = 2;
+export const WORLD_VERSION = 3;
 
 /** One road to ride, as listed in world.json. */
 export interface RouteInfo {
@@ -25,7 +24,15 @@ export interface RouteInfo {
 export interface WorldInfo {
   version: number;
   island: { minX: number; minZ: number; sizeX: number; sizeZ: number; peakM: number };
-  maps: { light: string; ground: string; width: number; height: number };
+  maps: {
+    light: string;
+    ground: string;
+    width: number;
+    height: number;
+    /** The height of the horizon, four compass directions to an image; direction k looks along bearing k * 360 / horizonDirections. */
+    horizon: string[];
+    horizonDirections: number;
+  };
   terrain: {
     positions: string;
     normals: string;
@@ -37,21 +44,8 @@ export interface WorldInfo {
   routes: RouteInfo[];
   road: { halfWidthM: number; shoulderM: number };
   props?: { rocks: string; rockCount: number; blocks: string; blockCount: number };
-  sun: { azimuthDeg: number; elevationDeg: number; direction: [number, number, number] };
   seaLevelM: number;
   attribution: string;
-}
-
-/** client/public/assets/sky/sky.json */
-export interface SkyInfo {
-  file: string;
-  source: string;
-  sunElevationDeg: number;
-  sunAzimuthInImageDeg: number;
-  sunIrradiance: [number, number, number];
-  sh9: [number, number, number][];
-  horizonColour: [number, number, number];
-  zenithColour: [number, number, number];
 }
 
 /** The ground materials, in the order of the layers in the texture arrays. */
@@ -59,7 +53,6 @@ export const GROUND_LAYERS = ["lava", "scree", "ash", "cinder"] as const;
 
 export interface WorldData {
   info: WorldInfo;
-  sky: SkyInfo;
   terrain: { positions: Float32Array; normals: Float32Array; roadDistance: Float32Array; indices: Uint32Array };
   /** The roads. `centreline` is x, y, z per point, evenly spaced. */
   routes: { info: RouteInfo; centreline: Float32Array }[];
@@ -69,7 +62,8 @@ export interface WorldData {
   textures: {
     light: THREE.Texture;
     ground: THREE.Texture;
-    sky: THREE.Texture;
+    /** One per image in `info.maps.horizon`. */
+    horizon: THREE.Texture[];
     groundAlbedo: THREE.DataArrayTexture;
     groundNormal: THREE.DataArrayTexture;
     groundArh: THREE.DataArrayTexture;
@@ -139,7 +133,12 @@ function textureArray(layers: ImageData[], colour: boolean): THREE.DataArrayText
 }
 
 async function image(url: string, options: { colour: boolean; repeat: boolean }): Promise<THREE.Texture> {
-  const bitmap = await createImageBitmap(await (await get(url)).blob(), { imageOrientation: "none" });
+  // These images carry numbers, not pictures: their alpha must not be multiplied into the other channels.
+  const bitmap = await createImageBitmap(await (await get(url)).blob(), {
+    imageOrientation: "none",
+    premultiplyAlpha: "none",
+    colorSpaceConversion: "none",
+  });
   const texture = new THREE.Texture(bitmap);
   // Rows run from the top of the image, as written by the tools; shaders account for it.
   texture.flipY = false;
@@ -155,7 +154,6 @@ async function image(url: string, options: { colour: boolean; repeat: boolean })
 
 export async function loadWorld(onProgress: Progress = () => {}): Promise<WorldData> {
   const info = await loadWorldInfo();
-  const sky = (await (await get("/assets/sky/sky.json")).json()) as SkyInfo;
 
   let done = 0;
   let total = 0;
@@ -185,11 +183,11 @@ export async function loadWorld(onProgress: Progress = () => {}): Promise<WorldD
     ...info.routes.map((route) => buffer(route.centreline)),
   ]);
 
-  const [light, ground, skyTexture, albedo, normal, arh, asphaltAlbedo, asphaltNormal, asphaltArh] =
+  const [light, ground, horizon, albedo, normal, arh, asphaltAlbedo, asphaltNormal, asphaltArh] =
     await Promise.all([
       track(image(`/world/${info.maps.light}`, { colour: false, repeat: false })),
       track(image(`/world/${info.maps.ground}`, { colour: false, repeat: false })),
-      track(new HDRLoader().loadAsync(`/assets/sky/${sky.file}`)),
+      Promise.all(info.maps.horizon.map((name) => track(image(`/world/${name}`, { colour: false, repeat: false })))),
       layers("albedo"),
       layers("normal"),
       layers("arh"),
@@ -198,18 +196,8 @@ export async function loadWorld(onProgress: Progress = () => {}): Promise<WorldD
       track(image(material("asphalt", "arh"), { colour: false, repeat: true })),
     ]);
 
-  // The sky is sampled sharp for the background and blurred, through its mip chain, for haze and reflections.
-  skyTexture.flipY = false; // row 0 is the zenith, as in the file
-  skyTexture.wrapS = THREE.RepeatWrapping;
-  skyTexture.wrapT = THREE.ClampToEdgeWrapping;
-  skyTexture.minFilter = THREE.LinearMipmapLinearFilter;
-  skyTexture.magFilter = THREE.LinearFilter;
-  skyTexture.generateMipmaps = true;
-  skyTexture.needsUpdate = true;
-
   return {
     info,
-    sky,
     terrain: {
       positions: new Float32Array(positions),
       normals: new Float32Array(normals),
@@ -222,7 +210,7 @@ export async function loadWorld(onProgress: Progress = () => {}): Promise<WorldD
     textures: {
       light,
       ground,
-      sky: skyTexture,
+      horizon,
       groundAlbedo: textureArray(albedo, true),
       groundNormal: textureArray(normal, false),
       groundArh: textureArray(arh, false),

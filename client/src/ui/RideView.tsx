@@ -15,6 +15,7 @@ import { createRoute, type Route } from "../ride/route";
 import type { TrainerLink } from "../trainer/link";
 import { loadWorld } from "../world/loadWorld";
 import { createWorldView, type WorldView } from "../world/scene";
+import { islandSun } from "../world/sun";
 import "../world/viewer"; // for the window.worldReady declaration
 
 /** A ride shorter than this is not worth a summary. */
@@ -173,6 +174,8 @@ export function RideView({ link, onExit, profile, routeId = null, startAtM = 0 }
           heartRateBpm: telemetry?.heartRateBpm ?? null,
         });
 
+        // The sun stands where the rider's clock says, and moves as the ride goes on.
+        world.setSun(islandSun(new Date(), "clock"));
         const pose = cameraPose(route, ride.state);
         world.camera.position.set(...pose.position);
         world.camera.up.set(0, 1, 0);

@@ -206,8 +206,8 @@ export interface FinishSettings {
 export const DEFAULT_FINISH: FinishSettings = {
   exposure: 1.18,
   key: 0.17,
-  minExposure: 0.55,
-  maxExposure: 1.9,
+  minExposure: 0.45,
+  maxExposure: 3.2,
   adaptSeconds: 1.5,
   bloom: 0.055,
   vignette: 0.24,

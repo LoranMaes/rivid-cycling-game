@@ -2,12 +2,14 @@
 // look development: open /?world&s=300&yaw=-40 to stand 300 m along the road looking 40° left.
 //
 // Parameters: route (loop or climb), s (metres along the road), yaw and pitch (degrees, relative to the road), az (compass bearing),
-// h (eye height in metres), exp (exposure), haze (density multiplier), dpr (pixel ratio).
+// h (eye height in metres), exp (exposure), haze (density multiplier), dpr (pixel ratio),
+// time (hour of the day, or morning, midday, afternoon, sunset; the clock when left out), day (day of the year).
 
 import * as THREE from "three";
 import { createRoute } from "../ride/route";
 import { loadWorld, WorldMissingError } from "./loadWorld";
 import { createWorldView, DEFAULT_LOOK } from "./scene";
+import { islandSun, islandSunAt, type SunPosition, TIMES_OF_DAY, type TimeOfDay } from "./sun";
 
 declare global {
   interface Window {
@@ -89,9 +91,17 @@ export async function startViewer(root: HTMLElement): Promise<void> {
     if (event.code === "KeyS") pitch -= 2;
   });
 
+  const time = params.get("time");
+  const sunNow = (): SunPosition => {
+    if (time !== null && time in TIMES_OF_DAY) return islandSun(new Date(), time as TimeOfDay);
+    if (time !== null && Number.isFinite(Number(time))) return islandSunAt(Number(time), number(params, "day", 81));
+    return islandSun(new Date(), "clock");
+  };
+
   let frames = 0;
   const frame = (now: number): void => {
     place();
+    view.setSun(sunNow());
     view.render(now / 1000);
     frames += 1;
     if (frames === 3) {

@@ -9,8 +9,9 @@ Run with `pnpm world:build` (or `uv run tools/world/build.py`). Output goes to c
 
 The island is fictional: the elevation data of Fogo (Cape Verde) is mirrored and scaled, given a
 gentle coastal shelf, two roads are laid over it, and the ground is cut and filled to the roads.
-The lighting of the game is fixed, so the sun's shadows and the amount of sky each point sees are
-computed here, once, for the whole island.
+The sun moves with the time of day in the game, so what is computed here, once, for the whole
+island is what does not depend on it: how high the horizon stands in each direction (which gives
+the sun's shadows for any sun) and how much sky each point sees.
 
 The two roads:
   - the Coastal loop: about 10 km, close to level, along the shelf and back;
@@ -101,10 +102,15 @@ ROCK_CANDIDATES_PER_M2 = 0.18  # most are rejected
 
 # ---------------------------------------------------------------------------- light
 
+# The game moves the sun with the time of day, so nothing here is baked for one sun. These two are
+# only the light the preview pictures are drawn in.
 SUN_AZIMUTH_DEG = 258.0  # compass bearing the sun is seen at: a little south of west
-SUN_ELEVATION_DEG = 19.1  # measured from the sky image by tools/assets/fetch.py
+SUN_ELEVATION_DEG = 19.1
 
 MAP_SIZE = 4096  # pixels along the longer side of the island maps
+HORIZON_DIRECTIONS = 16  # compass directions the height of the horizon is recorded in
+HORIZON_MAP_SIZE = 2048  # pixels along the longer side of the horizon maps
+HORIZON_REACH_M = 5000.0
 
 
 def log(message: str) -> None:
@@ -621,8 +627,13 @@ def sun_vector() -> np.ndarray:
 
 
 def bake_light(h: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-    """Sun shadow (1 lit, 0 shadowed) and sky visibility (0..1), on a grid half as fine as `h`."""
-    log("baking sun shadows and sky visibility")
+    """How high the horizon stands in each compass direction, and how much sky each place sees.
+
+    The first is what makes the sun's shadows right at any time of day: a place is in shadow when
+    the sun is lower than the horizon towards it. Returned as angles in radians, one layer per
+    direction (layer k looks along bearing k * 360 / HORIZON_DIRECTIONS), on a grid half as fine as `h`.
+    """
+    log("baking horizons and sky visibility")
     coarse = h[::2, ::2]
     cell = GRID * 2
     ground = np.maximum(coarse, 0.0)
@@ -631,7 +642,7 @@ def bake_light(h: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
         """Tangent of the angle to the highest ground seen in one compass direction."""
         az = np.radians(azimuth_deg)
         d_row, d_col = -np.cos(az), np.sin(az)
-        best = np.full(coarse.shape, -1.0, np.float32)
+        best = np.zeros(coarse.shape, np.float32)
         distance, step = cell, cell
         while distance < reach_m:
             shifted = ndi.shift(ground, (-d_row * distance / cell, -d_col * distance / cell), order=1, mode="nearest")
@@ -640,19 +651,24 @@ def bake_light(h: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
             step *= 1.06  # far ground changes the horizon slowly, so sample it more sparsely
         return best
 
-    sun_tan = np.tan(np.radians(SUN_ELEVATION_DEG))
-    blocked = horizon(SUN_AZIMUTH_DEG, 5000.0)
-    # A soft edge a few metres wide rather than a hard step on the 6 m grid.
-    shadow = 1.0 - np.clip((blocked - sun_tan) / 0.035 + 0.5, 0, 1)
-    shadow = ndi.gaussian_filter(shadow, 0.8)
-
+    horizons = np.zeros((HORIZON_DIRECTIONS,) + coarse.shape, np.float32)
     sky = np.zeros(coarse.shape, np.float32)
-    directions = 12
-    for i in range(directions):
-        tangent = np.maximum(horizon(i * 360 / directions, 900.0), 0.0)
+    for k in range(HORIZON_DIRECTIONS):
+        tangent = horizon(k * 360 / HORIZON_DIRECTIONS, HORIZON_REACH_M)
         sky += 1.0 - tangent / np.sqrt(1 + tangent * tangent)  # 1 - sin(horizon angle)
-    sky /= directions
-    return shadow.astype(np.float32), sky.astype(np.float32)
+        # A slight blur: an edge a few metres wide rather than a step on the 6 m grid.
+        horizons[k] = np.arctan(ndi.gaussian_filter(tangent, 0.7))
+    sky /= HORIZON_DIRECTIONS
+    return horizons, sky.astype(np.float32)
+
+
+def sun_shadow(horizons: np.ndarray, azimuth_deg: float, elevation_deg: float) -> np.ndarray:
+    """1 where the sun reaches the ground, 0 in shadow, as the game works it out from the horizons."""
+    at = (azimuth_deg % 360) / (360 / HORIZON_DIRECTIONS)
+    k = int(at)
+    blend = at - k
+    horizon = horizons[k % HORIZON_DIRECTIONS] * (1 - blend) + horizons[(k + 1) % HORIZON_DIRECTIONS] * blend
+    return np.clip((np.radians(elevation_deg) - horizon) / 0.024 + 0.5, 0, 1)
 
 
 def bake_colour(h: np.ndarray, sky: np.ndarray) -> np.ndarray:
@@ -781,11 +797,13 @@ def to_bytes(a: np.ndarray, lo: float, hi: float) -> np.ndarray:
     return np.clip((a - lo) / (hi - lo) * 255.0 + 0.5, 0, 255).astype(np.uint8)
 
 
-def write_maps(h: np.ndarray, shadow: np.ndarray, sky: np.ndarray, colour: np.ndarray) -> dict:
-    """Two images covering the whole island.
+def write_maps(h: np.ndarray, horizons: np.ndarray, sky: np.ndarray, colour: np.ndarray) -> dict:
+    """Images covering the whole island.
 
-    light.png:  R, G = surface normal (east, south components), B = sun shadow, A = sky visibility
-    ground.png: R = fresh lava, G = cinder, B = dust, A = height / 1000
+    light.png:      R, G = surface normal (east, south components), B = unused, A = sky visibility
+    ground.png:     R = fresh lava, G = cinder, B = dust, A = height / 1000
+    horizon-N.png:  the height of the horizon in four compass directions each (direction 4N + channel),
+                    as the square root of (angle / 90 degrees), which keeps low angles precise
     """
     log("writing the island maps")
     scale = MAP_SIZE / max(h.shape)
@@ -803,14 +821,30 @@ def write_maps(h: np.ndarray, shadow: np.ndarray, sky: np.ndarray, colour: np.nd
         [
             to_bytes(resize(normal_e) + dither, -1, 1),
             to_bytes(resize(normal_s) + dither, -1, 1),
-            to_bytes(resize(shadow), 0, 1),
+            np.full((size[1], size[0]), 255, np.uint8),
             to_bytes(resize(sky), 0, 1),
         ]
     )
     Image.fromarray(light, "RGBA").save(OUT / "light.png", compress_level=6)
     ground = np.dstack([to_bytes(resize(colour[..., i]), 0, 1) for i in range(4)])
     Image.fromarray(ground, "RGBA").save(OUT / "ground.png", compress_level=6)
-    return {"width": size[0], "height": size[1]}
+
+    horizon_scale = HORIZON_MAP_SIZE / max(h.shape)
+    horizon_size = (int(h.shape[1] * horizon_scale), int(h.shape[0] * horizon_scale))
+    files = []
+    for n in range(HORIZON_DIRECTIONS // 4):
+        layers = [
+            np.asarray(
+                Image.fromarray(np.sqrt(horizons[n * 4 + c] / (np.pi / 2)).astype(np.float32), mode="F").resize(
+                    horizon_size, Image.Resampling.BILINEAR
+                )
+            )
+            for c in range(4)
+        ]
+        name = f"horizon-{n}.png"
+        Image.fromarray(np.dstack([to_bytes(layer, 0, 1) for layer in layers]), "RGBA").save(OUT / name, compress_level=6)
+        files.append(name)
+    return {"width": size[0], "height": size[1], "horizon": files, "horizonDirections": HORIZON_DIRECTIONS}
 
 
 ROUTE_COLOURS = {"loop": (255, 200, 40), "climb": (255, 70, 40)}
@@ -872,11 +906,11 @@ def main() -> None:
     roads = Roads(routes)
     h, road_distance = carve_grid(h, roads)
     rocks, blocks = scatter_props(h, road_distance, roads)
-    shadow, sky = bake_light(h)
+    horizons, sky = bake_light(h)
     colour = bake_colour(h, sky)
     position, triangles, normal, distance = build_mesh(h, road_distance, roads)
-    maps = write_maps(h, shadow, sky, colour)
-    write_preview(h, routes, shadow, colour)
+    maps = write_maps(h, horizons, sky, colour)
+    write_preview(h, routes, sun_shadow(horizons, SUN_AZIMUTH_DEG, SUN_ELEVATION_DEG), colour)
 
     position.tofile(OUT / "terrain.pos.f32")
     normal.tofile(OUT / "terrain.nrm.f32")
@@ -905,7 +939,7 @@ def main() -> None:
     route_entries[1]["startsAt"] = {"route": "loop", "distanceM": float(at * loop["step"])}
 
     world = {
-        "version": 2,
+        "version": 3,
         "island": {
             # World coordinates of the island's north-west corner, and its size, for mapping the island images.
             "minX": float(-roads.origin[1]),
@@ -930,11 +964,6 @@ def main() -> None:
             "rockCount": int(len(rocks)),
             "blocks": "blocks.f32",
             "blockCount": int(len(blocks)),
-        },
-        "sun": {
-            "azimuthDeg": SUN_AZIMUTH_DEG,
-            "elevationDeg": SUN_ELEVATION_DEG,
-            "direction": [float(v) for v in sun_vector()],
         },
         "seaLevelM": 0.0,
         "attribution": (

@@ -3,15 +3,24 @@
 //
 // All shaders write linear, scene-referred colour. Tone mapping happens once, at the end of the frame.
 
+import { AIR } from "./atmosphere";
+
 /** Lighting, sky lookups and haze. Included by every fragment shader. */
 export const COMMON = /* glsl */ `
 #define PI 3.141592653589793
 
 uniform vec3 uSunDir;      // unit vector towards the sun
 uniform vec3 uSunLight;    // light arriving on a surface that faces the sun
-uniform vec3 uSh[9];       // the sky's light as spherical harmonics, in the sky image's frame
-uniform vec2 uSkyTurn;     // cos and sin of the angle between the world and the sky image
-uniform sampler2D uSky;    // the sky image, equirectangular
+uniform vec3 uSh[9];       // the sky's light as spherical harmonics, in the world's axes
+uniform sampler2D uSky;    // the sky, equirectangular: worked out again whenever the sun has moved
+// The height of the horizon towards the sun, for the sun's shadows far from the camera. The island's
+// maps hold it for sixteen compass directions; these are the two either side of the sun.
+uniform sampler2D uHorizonA;
+uniform sampler2D uHorizonB;
+uniform vec4 uHorizonPickA;   // which channel of each map
+uniform vec4 uHorizonPickB;
+uniform float uHorizonMix;    // 0: all A, 1: all B
+uniform float uSunElevation;  // radians above the horizon
 uniform vec3 uHaze;        // x: density at sea level (1/m), y: 1 / scale height (1/m), z: strength
 uniform float uTime;
 uniform sampler2D uNoise;        // tiling smooth noise
@@ -71,20 +80,24 @@ float nearShadow(vec3 worldPos, vec3 normal) {
   return mix(lit / 12.0, 1.0, fade);
 }
 
-// World direction -> direction in the sky image's frame.
-vec3 toSky(vec3 d) {
-  return vec3(uSkyTurn.x * d.x + uSkyTurn.y * d.z, d.y, uSkyTurn.x * d.z - uSkyTurn.y * d.x);
+// Sun shadow cast by the land itself, anywhere on the island: 1 where the sun stands above the
+// horizon as seen from the place, with an edge as soft as the sun is wide.
+float farShadow(vec2 islandUv) {
+  float a = dot(texture(uHorizonA, islandUv), uHorizonPickA);
+  float b = dot(texture(uHorizonB, islandUv), uHorizonPickB);
+  float stored = mix(a, b, uHorizonMix);
+  float horizon = stored * stored * (PI * 0.5);
+  return smoothstep(horizon - 0.012, horizon + 0.012, uSunElevation);
 }
 
-vec3 skyRadiance(vec3 worldDir, float lod) {
-  vec3 d = toSky(worldDir);
+// lod is how blurred a reading is wanted, counted as for an image 4096 wide; the sky is kept at 1024.
+vec3 skyRadiance(vec3 d, float lod) {
   vec2 uv = vec2(atan(d.x, -d.z) / (2.0 * PI) + 0.5, 0.5 - asin(clamp(d.y, -1.0, 1.0)) / PI);
-  return textureLod(uSky, uv, lod).rgb;
+  return textureLod(uSky, uv, max(lod - 2.0, 0.0)).rgb;
 }
 
 // Light from the whole sky falling on a surface with normal n (Ramamoorthi and Hanrahan).
-vec3 skyIrradiance(vec3 n) {
-  vec3 d = toSky(n);
+vec3 skyIrradiance(vec3 d) {
   vec3 e = PI * 0.282095 * uSh[0]
     + (2.0 * PI / 3.0) * 0.488603 * (d.y * uSh[1] + d.z * uSh[2] + d.x * uSh[3])
     + (PI / 4.0) * (
@@ -195,7 +208,7 @@ void main() {
 export const TERRAIN_FRAGMENT = /* glsl */ `
 ${COMMON}
 
-uniform sampler2D uLight;    // RG: normal (east, south), B: sun shadow, A: sky visibility
+uniform sampler2D uLight;    // RG: normal (east, south), A: sky visibility
 uniform sampler2D uGround;   // R: fresh lava, G: cinder, B: dust, A: height / 1000
 uniform sampler2DArray uAlbedo;
 uniform sampler2DArray uNormal;
@@ -429,7 +442,7 @@ void main() {
   N += sideNormal * (b.x + b.y);
   N = normalize(N);
 
-  float shadow = min(light.b, nearShadow(vWorld, base));
+  float shadow = min(farShadow(islandUv), nearShadow(vWorld, base));
   // Bare ground is matt: without this floor, slopes seen towards the sun take on a sheen like wet sand.
   vec3 colour = shade(albedo, clamp(rough, 0.82, 1.0), 0.02, N, V, shadow, ao, light.a);
   gl_FragColor = vec4(applyHaze(colour, vWorld), 1.0);
@@ -525,7 +538,7 @@ void main() {
   vec3 across = normalize(cross(along, up));
   vec3 N = normalize(up + (across * bump.x + along * bump.y) * mix(0.8, 0.35, smoothstep(10.0, 120.0, dist)));
 
-  float shadow = min(light.b, nearShadow(vWorld, up));
+  float shadow = min(farShadow(islandUv), nearShadow(vWorld, up));
   vec3 colour = shade(albedo * 0.82, clamp(rough, 0.45, 1.0), 0.04, N, V, shadow, arh.r, light.a);
   gl_FragColor = vec4(applyHaze(colour, vWorld), 1.0);
 }
@@ -618,8 +631,12 @@ varying vec3 vDir;
 
 void main() {
   vec3 dir = normalize(vDir);
-  // The image has no ground; below the horizon, continue the haze so nothing shows through gaps.
+  // The sky has no ground; below the horizon, continue the haze so nothing shows through gaps.
   vec3 sky = skyRadiance(vec3(dir.x, max(dir.y, 0.0), dir.z), 0.0);
+  // The sun's own disc, half a degree across. Far brighter than anything else; the finish turns
+  // that into glow and glare.
+  float fromSun = acos(clamp(dot(dir, uSunDir), -1.0, 1.0));
+  sky += uSunLight * 1400.0 * (1.0 - smoothstep(0.0042, 0.0052, fromSun));
   gl_FragColor = vec4(sky, 1.0);
 }
 `;
@@ -685,7 +702,7 @@ void main() {
   float dusty = smoothstep(0.55, 0.95, n.y) * 0.45 + smoothstep(-0.1, -0.45, vLocal.y) * 0.6;
   albedo = mix(albedo, dust, clamp(dusty, 0.0, 0.8));
 
-  float shadow = min(light.b, nearShadow(vWorld, n));
+  float shadow = min(farShadow((vWorld.xz - uIsland.xy) * uIsland.zw), nearShadow(vWorld, n));
   // Where a rock meets the ground, little sky reaches it.
   float contact = mix(0.45, 1.0, smoothstep(-0.45, 0.1, vLocal.y));
   vec3 colour = shade(albedo, clamp(arh.g, 0.6, 1.0), 0.035, N, V, shadow, arh.r * contact, light.a);
@@ -726,9 +743,114 @@ void main() {
   float splash = smoothstep(-0.05, -0.24, vLocal.y) * (0.5 + 0.5 * grain);
   albedo = mix(albedo, vec3(0.17, 0.145, 0.125), splash * 0.7);
 
-  float shadow = min(light.b, nearShadow(vWorld, N));
+  float shadow = min(farShadow((vWorld.xz - uIsland.xy) * uIsland.zw), nearShadow(vWorld, N));
   float contact = mix(0.55, 1.0, smoothstep(-0.24, 0.0, vLocal.y));
   vec3 colour = shade(albedo, 0.82, 0.04, N, V, shadow, contact, light.a);
   gl_FragColor = vec4(applyHaze(colour, vWorld), 1.0);
+}
+`;
+
+// ------------------------------------------------------------------------------------ the sky, worked out
+
+const glsl = (value: number): string => (Number.isInteger(value) ? `${value}.0` : String(value));
+const vec3 = (value: readonly number[]): string => `vec3(${value.map(glsl).join(", ")})`;
+
+export const SKY_BAKE_VERTEX = /* glsl */ `
+varying vec2 vUv;
+
+void main() {
+  vUv = uv;
+  gl_Position = vec4(position.xy, 0.0, 1.0);
+}
+`;
+
+/**
+ * Draws the whole sky, equirectangular, for one position of the sun. The same sums as
+ * `skyRadiance` in atmosphere.ts, from the same constants. Below the horizon it mirrors the sky
+ * above, so that blurred readings near the horizon do not pick up darkness.
+ */
+export const SKY_BAKE_FRAGMENT = /* glsl */ `
+#define PI 3.141592653589793
+uniform vec3 uSunDir;
+varying vec2 vUv;
+
+const float R = ${glsl(AIR.planetRadiusM)};
+const float TOP = ${glsl(AIR.topM)};
+const float OBSERVER = ${glsl(AIR.observerM)};
+const vec3 RAYLEIGH = ${vec3(AIR.rayleigh)};
+const float RAYLEIGH_SCALE = ${glsl(AIR.rayleighScaleM)};
+const float MIE_SCATTER = ${glsl(AIR.mieScatter)};
+const float MIE_EXTINCTION = ${glsl(AIR.mieExtinction)};
+const float MIE_SCALE = ${glsl(AIR.mieScaleM)};
+const float MIE_G = ${glsl(AIR.mieG)};
+const vec3 OZONE = ${vec3(AIR.ozone)};
+const float OZONE_CENTRE = ${glsl(AIR.ozoneCentreM)};
+const float OZONE_HALF_WIDTH = ${glsl(AIR.ozoneHalfWidthM)};
+const vec3 SUN = ${vec3(AIR.sun)};
+const float MULTIPLE = ${glsl(AIR.multiple)};
+const float HORIZON_SHARE = ${glsl(AIR.horizonShare)};
+const vec3 ZENITH_LIFT = ${vec3(AIR.zenithLift)};
+const float LIFT_CURVE = ${glsl(AIR.liftCurve)};
+const float LOWEST_LOOK = ${glsl(AIR.lowestLook)};
+const int VIEW_STEPS = ${AIR.viewSteps};
+const int LIGHT_STEPS = ${AIR.lightSteps};
+
+// Height above the ground of the point t metres along a ray that starts h0 up, at an angle whose
+// cosine from the vertical is cosUp. Written so that the planet's radius cancels before rounding.
+float heightAt(float h0, float cosUp, float t) {
+  float d = h0 * (2.0 * R + h0) + t * t + 2.0 * (R + h0) * t * cosUp;
+  return d / (sqrt(R * R + d) + R);
+}
+
+float toTop(float h0, float cosUp) {
+  float r0 = R + h0;
+  float b = r0 * cosUp;
+  return -b + sqrt(max(b * b + (TOP - r0) * (TOP + r0), 0.0));
+}
+
+// Air, haze and ozone at a height, relative to sea level.
+vec3 densities(float h) {
+  return vec3(exp(-h / RAYLEIGH_SCALE), exp(-h / MIE_SCALE), max(1.0 - abs(h - OZONE_CENTRE) / OZONE_HALF_WIDTH, 0.0));
+}
+
+vec3 through(vec3 depth) {
+  return exp(-(RAYLEIGH * depth.x + vec3(MIE_EXTINCTION) * depth.y + OZONE * depth.z));
+}
+
+void main() {
+  float azimuth = (vUv.x - 0.5) * 2.0 * PI;
+  float cosUp = max(sin(abs(0.5 - vUv.y) * PI), LOWEST_LOOK);
+  float across = sqrt(1.0 - cosUp * cosUp);
+  vec3 dir = vec3(sin(azimuth) * across, cosUp, -cos(azimuth) * across);
+  float mu = dot(dir, uSunDir);
+  float phaseR = (3.0 / (16.0 * PI)) * (1.0 + mu * mu) + MULTIPLE / (4.0 * PI);
+  float phaseM = (1.0 - MIE_G * MIE_G) / (4.0 * PI * pow(1.0 + MIE_G * MIE_G - 2.0 * MIE_G * mu, 1.5)) + MULTIPLE / (4.0 * PI);
+
+  float len = toTop(OBSERVER, cosUp);
+  float r0 = R + OBSERVER;
+  vec3 sum = vec3(0.0);
+  vec3 passed = vec3(0.0);
+  float before = 0.0;
+  for (int i = 0; i < VIEW_STEPS; i++) {
+    float share = float(i + 1) / float(VIEW_STEPS);
+    float end = len * share * share;
+    float dt = end - before;
+    float t = before + dt * 0.5;
+    before = end;
+    float h = heightAt(OBSERVER, cosUp, t);
+    vec3 density = densities(h);
+    vec3 half_ = passed + density * dt * 0.5;
+    passed += density * dt;
+    float sunCosUp = ((r0 + t * cosUp) * uSunDir.y + t * (dir.x * uSunDir.x + dir.z * uSunDir.z)) / (R + h);
+    float sunLen = toTop(h, sunCosUp);
+    float sunDt = sunLen / float(LIGHT_STEPS);
+    vec3 toSun = vec3(0.0);
+    for (int j = 0; j < LIGHT_STEPS; j++) {
+      toSun += densities(heightAt(h, sunCosUp, (float(j) + 0.5) * sunDt)) * sunDt;
+    }
+    sum += through(half_ + toSun) * (RAYLEIGH * density.x * phaseR + vec3(MIE_SCATTER) * density.y * phaseM) * dt;
+  }
+  vec3 sky = sum * SUN * (vec3(HORIZON_SHARE) + ZENITH_LIFT * pow(cosUp, LIFT_CURVE));
+  gl_FragColor = vec4(sky, 1.0);
 }
 `;

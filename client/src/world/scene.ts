@@ -1,15 +1,19 @@
 // Builds the world from loaded data and draws it.
 
 import * as THREE from "three";
+import { skyHarmonics, sunLight } from "./atmosphere";
 import type { WorldData } from "./loadWorld";
 import { createFinish } from "./post";
 import { createProps } from "./props";
 import { tileTriangles } from "./tiles";
+import { type SunPosition, sunDirection } from "./sun";
 import {
   ROAD_FRAGMENT,
   ROAD_VERTEX,
   SEA_FRAGMENT,
   SEA_VERTEX,
+  SKY_BAKE_FRAGMENT,
+  SKY_BAKE_VERTEX,
   SKY_FRAGMENT,
   SKY_VERTEX,
   TERRAIN_FRAGMENT,
@@ -29,6 +33,11 @@ const SHADOW_MAP_SIZE = 3072;
 /** The shadow camera stands this far towards the sun and sees this deep a slab of the world. */
 const SHADOW_DISTANCE_M = 450;
 const SHADOW_DEPTH_M = 400;
+/** The picture of the sky is worked out again once the sun has moved this far, in degrees. */
+const SKY_REFRESH_DEG = 0.1;
+const SKY_SIZE = { width: 1024, height: 512 };
+/** The light the look was tuned under, used until the ride sets the sun. */
+const FIRST_SUN: SunPosition = { azimuthDeg: 258, elevationDeg: 19.1 };
 
 export interface LookSettings {
   /** Haze: density at sea level per metre, and the height over which it thins out. */
@@ -92,6 +101,8 @@ function noiseTexture(): THREE.DataTexture {
 export interface WorldView {
   readonly camera: THREE.PerspectiveCamera;
   readonly look: LookSettings;
+  /** Puts the sun somewhere in the sky. Light, shadows and the sky itself follow. */
+  setSun(sun: SunPosition): void;
   /** Draws one frame. `timeS` drives the sea. */
   render(timeS: number): void;
   resize(width: number, height: number, pixelRatio: number): void;
@@ -155,7 +166,7 @@ function buildRoadGeometry(centre: Float32Array, halfWidth: number, spacing: num
 }
 
 export function createWorldView(canvas: HTMLCanvasElement, data: WorldData, look: LookSettings = { ...DEFAULT_LOOK }): WorldView {
-  const { info, sky, textures } = data;
+  const { info, textures } = data;
 
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: "high-performance", stencil: false });
   renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -164,14 +175,29 @@ export function createWorldView(canvas: HTMLCanvasElement, data: WorldData, look
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(FIELD_OF_VIEW, 1, NEAR_M, FAR_M);
 
-  // The sky image is turned so that its sun stands where the world's baked shadows expect it.
-  const turn = THREE.MathUtils.degToRad(info.sun.azimuthDeg - sky.sunAzimuthInImageDeg);
+  // The sky is a picture worked out for where the sun stands (see atmosphere.ts), kept in a
+  // texture with blurred copies for haze and reflections.
+  const skyTarget = new THREE.WebGLRenderTarget(SKY_SIZE.width, SKY_SIZE.height, {
+    type: THREE.HalfFloatType,
+    format: THREE.RGBAFormat,
+    minFilter: THREE.LinearMipmapLinearFilter,
+    magFilter: THREE.LinearFilter,
+    generateMipmaps: true,
+    wrapS: THREE.RepeatWrapping,
+    wrapT: THREE.ClampToEdgeWrapping,
+    depthBuffer: false,
+  });
   const shared = {
-    uSunDir: { value: new THREE.Vector3(...info.sun.direction) },
-    uSunLight: { value: new THREE.Vector3(...sky.sunIrradiance) },
-    uSh: { value: sky.sh9.map((c) => new THREE.Vector3(...c)) },
-    uSkyTurn: { value: new THREE.Vector2(Math.cos(turn), Math.sin(turn)) },
-    uSky: { value: textures.sky },
+    uSunDir: { value: new THREE.Vector3() },
+    uSunLight: { value: new THREE.Vector3() },
+    uSh: { value: Array.from({ length: 9 }, () => new THREE.Vector3()) },
+    uSky: { value: skyTarget.texture as THREE.Texture },
+    uHorizonA: { value: textures.horizon[0] ?? null },
+    uHorizonB: { value: textures.horizon[0] ?? null },
+    uHorizonPickA: { value: new THREE.Vector4(1, 0, 0, 0) },
+    uHorizonPickB: { value: new THREE.Vector4(1, 0, 0, 0) },
+    uHorizonMix: { value: 0 },
+    uSunElevation: { value: 0 },
     uHaze: { value: new THREE.Vector3(look.hazeDensity, 1 / look.hazeScaleHeightM, 1) },
     uTime: { value: 0 },
     uNoise: { value: noiseTexture() },
@@ -185,6 +211,50 @@ export function createWorldView(canvas: HTMLCanvasElement, data: WorldData, look
       value: new THREE.Vector4(info.island.minX, info.island.minZ, 1 / info.island.sizeX, 1 / info.island.sizeZ),
     },
   };
+
+  // --- the sun: its direction and light every time it is set, the sky's picture when it has moved enough
+  const skyBakeScene = new THREE.Scene();
+  const skyBakeMaterial = new THREE.ShaderMaterial({
+    uniforms: { uSunDir: { value: new THREE.Vector3() } },
+    vertexShader: SKY_BAKE_VERTEX,
+    fragmentShader: SKY_BAKE_FRAGMENT,
+    depthTest: false,
+    depthWrite: false,
+  });
+  const skyBakeQuad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), skyBakeMaterial);
+  skyBakeQuad.frustumCulled = false;
+  skyBakeScene.add(skyBakeQuad);
+  const skyBakeCamera = new THREE.Camera();
+  let skyDrawnFor: THREE.Vector3 | null = null;
+
+  function setSun(sun: SunPosition): void {
+    const direction = sunDirection(sun);
+    shared.uSunDir.value.set(...direction);
+    shared.uSunLight.value.set(...sunLight(direction));
+    shared.uSunElevation.value = THREE.MathUtils.degToRad(sun.elevationDeg);
+
+    // The two recorded horizons either side of the sun's bearing.
+    const directions = info.maps.horizonDirections;
+    const at = ((((sun.azimuthDeg % 360) + 360) % 360) / 360) * directions;
+    const first = Math.floor(at) % directions;
+    const second = (first + 1) % directions;
+    const pick = (index: number, into: THREE.Vector4): THREE.Texture | null => {
+      into.set(0, 0, 0, 0).setComponent(index % 4, 1);
+      return textures.horizon[Math.floor(index / 4)] ?? null;
+    };
+    shared.uHorizonA.value = pick(first, shared.uHorizonPickA.value);
+    shared.uHorizonB.value = pick(second, shared.uHorizonPickB.value);
+    shared.uHorizonMix.value = at - Math.floor(at);
+
+    if (skyDrawnFor && skyDrawnFor.angleTo(shared.uSunDir.value) < THREE.MathUtils.degToRad(SKY_REFRESH_DEG)) return;
+    skyDrawnFor = shared.uSunDir.value.clone();
+    skyBakeMaterial.uniforms.uSunDir?.value.copy(shared.uSunDir.value);
+    renderer.setRenderTarget(skyTarget);
+    renderer.render(skyBakeScene, skyBakeCamera);
+    renderer.setRenderTarget(null);
+    skyHarmonics(direction).forEach((colour, i) => shared.uSh.value[i]?.set(...colour));
+  }
+  setSun(FIRST_SUN);
 
   // --- sky: drawn first, behind everything
   const skyMesh = new THREE.Mesh(
@@ -358,6 +428,7 @@ export function createWorldView(canvas: HTMLCanvasElement, data: WorldData, look
     get triangles() {
       return renderer.info.render.triangles;
     },
+    setSun,
     render(timeS) {
       shared.uTime.value = timeS;
       shared.uHaze.value.set(look.hazeDensity, 1 / look.hazeScaleHeightM, 1);
@@ -389,7 +460,10 @@ export function createWorldView(canvas: HTMLCanvasElement, data: WorldData, look
       }
       for (const tile of terrainTiles) tile.geometry.dispose();
       terrainMaterial.dispose();
-      for (const texture of Object.values(textures)) texture.dispose();
+      skyTarget.dispose();
+      skyBakeQuad.geometry.dispose();
+      skyBakeMaterial.dispose();
+      for (const texture of Object.values(textures).flat()) texture.dispose();
       renderer.dispose();
       renderer.forceContextLoss();
     },
