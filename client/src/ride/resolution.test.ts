@@ -73,4 +73,24 @@ describe("resolution governor", () => {
     expect(second).toBeGreaterThan(first * 1.5);
     expect(third).toBeGreaterThan(second * 1.5);
   });
+
+  it("still comes back when the odd slow frame turns up among quick ones", () => {
+    const governor = createResolutionGovernor(1.5);
+    run(governor, 3, 30);
+    expect(governor.ratio).toBeLessThan(1.5);
+    // Five minutes of quick frames with one slow one every fifteen seconds.
+    for (let spell = 0; spell < 20; spell++) {
+      run(governor, 15, 10);
+      governor.frame(25);
+    }
+    expect(governor.ratio).toBe(1.5);
+  });
+
+  it("does not come back while every other frame is slow", () => {
+    const governor = createResolutionGovernor(1.5, { minRatio: 1.2 });
+    run(governor, 10, 30);
+    expect(governor.ratio).toBeCloseTo(1.2, 6);
+    for (let i = 0; i < 20_000; i++) governor.frame(i % 2 === 0 ? 16.7 : 33.3);
+    expect(governor.ratio).toBeCloseTo(1.2, 6);
+  });
 });

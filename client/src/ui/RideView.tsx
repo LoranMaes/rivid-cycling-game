@@ -66,7 +66,9 @@ export function RideView({ link, onExit, profile, routeId = null, startAtM = 0 }
     void (async () => {
       let data;
       try {
-        data = await loadWorld((done, total) => setLoaded(done / total));
+        data = await loadWorld((done, total) => {
+          if (!stopped) setLoaded(done / total);
+        });
       } catch (error) {
         setMessage(error instanceof Error ? error.message : String(error));
         return;
@@ -92,8 +94,14 @@ export function RideView({ link, onExit, profile, routeId = null, startAtM = 0 }
       const outline = routeOutline(route, 200);
 
       // Full resolution while the machine keeps up; less, in steps, if frames fall below 45 a second.
-      const resolution = createResolutionGovernor(Math.min(window.devicePixelRatio, MAX_PIXEL_RATIO));
-      const resize = (): void => world.resize(window.innerWidth, window.innerHeight, resolution.ratio);
+      // The governor works as a share of full resolution, so a window moved to another display keeps its share.
+      const resolution = createResolutionGovernor(1);
+      const resize = (): void =>
+        world.resize(
+          window.innerWidth,
+          window.innerHeight,
+          Math.min(window.devicePixelRatio, MAX_PIXEL_RATIO) * resolution.ratio,
+        );
       window.addEventListener("resize", resize);
       cleanups.push(() => window.removeEventListener("resize", resize));
       resize();

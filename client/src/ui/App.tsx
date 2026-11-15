@@ -64,6 +64,14 @@ export function App({
   /** The route to ride: the one chosen if the world has it, otherwise the world's first. */
   const known = Array.isArray(routes) ? routes : [];
   const ridingId = known.find((route) => route.id === routeId)?.id ?? known[0]?.id ?? routeId;
+  /**
+   * Starting a ride settles which route it is. The ride is given that and nothing later: if the
+   * routes' facts arrive after it has begun, it must not be thrown away and started again.
+   */
+  const startRide = (): void => {
+    setRouteId(ridingId);
+    setScreen("ride");
+  };
   const goHome = useCallback(() => setScreen("home"), []);
 
   useEffect(() => {
@@ -95,7 +103,7 @@ export function App({
           {BANNERS[status]}
         </p>
       )}
-      {showing === "ride" && <Ride link={link} onExit={leaveRide} startAtM={startAtM} profile={profile} routeId={ridingId} />}
+      {showing === "ride" && <Ride link={link} onExit={leaveRide} startAtM={startAtM} profile={profile} routeId={routeId} />}
       {showing === "summary" && result && <RideSummaryScreen result={result} saveFile={saveFile} onDone={goHome} />}
       {showing === "profile" && (
         <ProfileScreen
@@ -108,7 +116,7 @@ export function App({
           }}
         />
       )}
-      {showing === "devices" && <DevicesScreen link={link} onRide={() => setScreen("ride")} onBack={goHome} />}
+      {showing === "devices" && <DevicesScreen link={link} onRide={startRide} onBack={goHome} />}
       {showing === "home" && (
         <HomeScreen
           link={link}
@@ -116,7 +124,7 @@ export function App({
           routeId={ridingId}
           onChooseRoute={setRouteId}
           profile={profile}
-          onRide={() => setScreen("ride")}
+          onRide={startRide}
           onDevices={() => setScreen("devices")}
           onProfile={() => setScreen("profile")}
         />

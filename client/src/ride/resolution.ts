@@ -26,6 +26,11 @@ const SLOW_FOR_MS = 1500;
 const FIRST_RETRY_MS = 20_000;
 /** A raised resolution that holds this long is taken to be fine. */
 const SETTLED_MS = 5000;
+/**
+ * A slow frame takes this many times its own length off the quick spell. The odd slow frame barely
+ * delays a raise; frames that are slow as often as not never allow one.
+ */
+const SLOW_FRAME_SETBACK = 20;
 /** One frame counts for no more than this, so a single hitch (a tab switch, a shader compiling) changes nothing. */
 const LONGEST_COUNTED_MS = 100;
 
@@ -46,7 +51,7 @@ export function createResolutionGovernor(fullRatio: number, options: ResolutionO
       const counted = Math.min(frameMs, LONGEST_COUNTED_MS);
       if (frameMs > slowMs) {
         slowMsSoFar += counted;
-        quickMsSoFar = 0;
+        quickMsSoFar = Math.max(quickMsSoFar - counted * SLOW_FRAME_SETBACK, 0);
       } else {
         quickMsSoFar += counted;
         slowMsSoFar = Math.max(slowMsSoFar - counted, 0);

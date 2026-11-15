@@ -127,4 +127,64 @@ describe("start screen", () => {
     fireEvent.click(screen.getByRole("button", { name: "Start riding" }));
     expect(screen.getByText("stub ride")).toBeTruthy();
   });
+
+  describe("a ride that starts before the routes' facts have arrived", () => {
+    /** A stand-in ride that notes every route it is told to ride. */
+    function recordingRide() {
+      const seen: (string | null | undefined)[] = [];
+      const Ride = ({ routeId }: { routeId?: string | null }) => {
+        if (seen[seen.length - 1] !== routeId) seen.push(routeId);
+        return <p>riding</p>;
+      };
+      return { seen, Ride };
+    }
+    /** Facts that arrive only when asked to. */
+    function slowSummaries() {
+      let arrive: () => void = () => {};
+      const waiting = new Promise<void>((done) => {
+        arrive = done;
+      });
+      return {
+        load: () => waiting.then(loadSummaries),
+        /** Lets the facts through and waits for the app to have taken them in. */
+        arrive: () =>
+          act(async () => {
+            arrive();
+            await new Promise((done) => setTimeout(done, 0));
+          }),
+      };
+    }
+
+    it("keeps riding the same route when they arrive, opened straight into a ride", async () => {
+      const { seen, Ride } = recordingRide();
+      const summaries = slowSummaries();
+      render(<App link={createFakeLink(paired)} start="ride" loadSummaries={summaries.load} Ride={Ride} />);
+      await settle();
+      await summaries.arrive();
+      await settle();
+      // One route from start to finish: a change would throw the ride away and load the world again.
+      expect(seen).toHaveLength(1);
+    });
+
+    it("keeps an unknown route's name rather than swapping it mid-ride", async () => {
+      const { seen, Ride } = recordingRide();
+      const summaries = slowSummaries();
+      render(<App link={createFakeLink(paired)} start="ride" routeId="nowhere" loadSummaries={summaries.load} Ride={Ride} />);
+      await settle();
+      await summaries.arrive();
+      await settle();
+      expect(seen).toEqual(["nowhere"]);
+    });
+
+    it("keeps riding the same route when Start riding was pressed early", async () => {
+      const { seen, Ride } = recordingRide();
+      const summaries = slowSummaries();
+      render(<App link={createFakeLink(paired)} loadSummaries={summaries.load} Ride={Ride} />);
+      await settle();
+      fireEvent.click(screen.getByRole("button", { name: "Start riding" }));
+      await summaries.arrive();
+      await settle();
+      expect(seen).toHaveLength(1);
+    });
+  });
 });

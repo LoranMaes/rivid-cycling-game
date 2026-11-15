@@ -266,7 +266,9 @@ export function createWorldView(canvas: HTMLCanvasElement, data: WorldData, look
     return mesh;
   });
 
-  // --- roads. Where one leaves another they overlap; the later one gives way, so the join does not flicker.
+  // --- roads. Where one leaves another they overlap; the later one gives way by a hair of depth,
+  // so the join does not flicker. Only a constant hair: an offset that grows with the slope of the
+  // surface would sink distant road, seen at a shallow angle, into the ground under it.
   const roadUniforms = {
     ...shared,
     uRoadAlbedo: { value: textures.asphaltAlbedo },
@@ -283,7 +285,7 @@ export function createWorldView(canvas: HTMLCanvasElement, data: WorldData, look
         fragmentShader: ROAD_FRAGMENT,
         side: THREE.DoubleSide,
         polygonOffset: order > 0,
-        polygonOffsetFactor: order,
+        polygonOffsetFactor: 0,
         polygonOffsetUnits: order * 2,
       }),
     );

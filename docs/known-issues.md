@@ -48,6 +48,21 @@ Still open, ours:
 - Each ride starts at its route's own start. You cannot ride from the loop onto the climb.
 - Cuttings up to 8 m deep near the top have plain, even faces.
 - The world is about 110 MB of files, loaded in one go when a ride starts.
+- At the junction a few points of ground stand up to 8 cm through the loop's asphalt.
+- Where the loop closes, its centre dash is 4.9 m long instead of 3 m and the asphalt texture is cut on a line.
+- Boulders appear all at once 480 m away, a 64 m square of ground at a time.
+
+## From the review of the island, 2026-11-15
+
+- Sun glare: when the sun is hidden behind a bank but just outside the frame, the glare still shows,
+  and pops as the sun crosses the edge. Only the cutting at the crater rim hides the sun.
+- The resolution safety net measures the time between frames. A display or browser held to 30 frames
+  a second (an energy saver, say) looks like a slow machine, and the resolution drops to its floor.
+- The route choice on the start screen is two buttons; the arrow keys do not move between them.
+- Cutting the ground into tiles holds the page for about half a second at the start of a ride,
+  behind the loading screen.
+- No tests cover the ride view itself, which rocks are shown near the rider, the refusal of an
+  out-of-date world, or the world tool's height profiles.
 
 ## Code, from the whole-branch review of 2026-11-15
 
