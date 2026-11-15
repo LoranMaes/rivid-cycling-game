@@ -6,6 +6,7 @@ import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
 import type { WorldData } from "./loadWorld";
+import { createProps } from "./props";
 import {
   ROAD_FRAGMENT,
   ROAD_VERTEX,
@@ -38,7 +39,7 @@ export interface LookSettings {
 }
 
 export const DEFAULT_LOOK: LookSettings = {
-  exposure: 0.9,
+  exposure: 1.08,
   hazeDensity: 0.000038,
   hazeScaleHeightM: 1400,
   bloom: 0.035,
@@ -185,10 +186,10 @@ export function createWorldView(canvas: HTMLCanvasElement, data: WorldData, look
         // Scanned colours pulled towards volcanic ground: black basalt, dark scoria, brown ash, red cinder.
         uTint: {
           value: [
-            new THREE.Vector3(0.80, 0.76, 0.74),
-            new THREE.Vector3(0.36, 0.33, 0.31),
-            new THREE.Vector3(0.36, 0.31, 0.27),
-            new THREE.Vector3(0.38, 0.22, 0.17),
+            new THREE.Vector3(0.62, 0.59, 0.57),
+            new THREE.Vector3(0.19, 0.175, 0.165),
+            new THREE.Vector3(0.2, 0.17, 0.145),
+            new THREE.Vector3(0.25, 0.125, 0.095),
           ],
         },
       },
@@ -219,6 +220,11 @@ export function createWorldView(canvas: HTMLCanvasElement, data: WorldData, look
   road.frustumCulled = false;
   road.renderOrder = 1;
   scene.add(road);
+
+  // --- rocks and edge blocks. They share the ground's textures and cast into the near shadows.
+  const terrainUniforms = (terrain.material as THREE.ShaderMaterial).uniforms;
+  const props = createProps(data.rocks, data.blocks, terrainUniforms);
+  for (const mesh of props.meshes) scene.add(mesh);
 
   // --- near shadows: the ground around the camera, seen from the sun
   const shadowTarget = new THREE.WebGLRenderTarget(SHADOW_MAP_SIZE, SHADOW_MAP_SIZE);
@@ -299,6 +305,7 @@ export function createWorldView(canvas: HTMLCanvasElement, data: WorldData, look
       shadowTarget.dispose();
       shadowDepth.dispose();
       depthOnly.dispose();
+      props.dispose();
       for (const mesh of [skyMesh, seaMesh, terrain, road]) {
         mesh.geometry.dispose();
         mesh.material.dispose();

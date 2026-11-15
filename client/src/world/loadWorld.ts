@@ -18,6 +18,7 @@ export interface WorldInfo {
     triangleCount: number;
   };
   road: { centreline: string; pointCount: number; spacingM: number; halfWidthM: number; shoulderM: number };
+  props?: { rocks: string; rockCount: number; blocks: string; blockCount: number };
   sun: { azimuthDeg: number; elevationDeg: number; direction: [number, number, number] };
   seaLevelM: number;
   attribution: string;
@@ -44,6 +45,9 @@ export interface WorldData {
   terrain: { positions: Float32Array; normals: Float32Array; roadDistance: Float32Array; indices: Uint32Array };
   /** Road centreline: x, y, z per point, evenly spaced. */
   road: Float32Array;
+  /** Loose rocks and edge blocks, as written by the world tool. Empty for an older world. */
+  rocks: Float32Array;
+  blocks: Float32Array;
   textures: {
     light: THREE.Texture;
     ground: THREE.Texture;
@@ -143,12 +147,15 @@ export async function loadWorld(onProgress: Progress = () => {}): Promise<WorldD
   const layers = (map: string): Promise<ImageData[]> =>
     Promise.all(GROUND_LAYERS.map((name) => track(pixels(material(name, map)))));
 
-  const [positions, normals, roadDistance, indices, road] = await Promise.all([
+  const empty = Promise.resolve(new ArrayBuffer(0));
+  const [positions, normals, roadDistance, indices, road, rocks, blocks] = await Promise.all([
     buffer(info.terrain.positions),
     buffer(info.terrain.normals),
     buffer(info.terrain.roadDistance),
     buffer(info.terrain.indices),
     buffer(info.road.centreline),
+    info.props ? buffer(info.props.rocks) : empty,
+    info.props ? buffer(info.props.blocks) : empty,
   ]);
 
   const [light, ground, skyTexture, albedo, normal, arh, asphaltAlbedo, asphaltNormal, asphaltArh] =
@@ -183,6 +190,8 @@ export async function loadWorld(onProgress: Progress = () => {}): Promise<WorldD
       indices: new Uint32Array(indices),
     },
     road: new Float32Array(road),
+    rocks: new Float32Array(rocks),
+    blocks: new Float32Array(blocks),
     textures: {
       light,
       ground,

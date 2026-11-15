@@ -25,7 +25,8 @@ float nearShadow(vec3 worldPos, vec3 normal) {
   float dist = length(worldPos - cameraPosition);
   if (dist > uShadowRange) return 1.0;
   // Step off the surface a little so it does not shadow itself at this low sun.
-  vec4 p = uShadowMatrix * vec4(worldPos + normal * 0.22, 1.0);
+  // Step off the surface, and a little towards the sun for faces the light only grazes.
+  vec4 p = uShadowMatrix * vec4(worldPos + normal * 0.22 + uSunDir * 0.14, 1.0);
   vec3 q = p.xyz / p.w;
   if (q.x < 0.0 || q.x > 1.0 || q.y < 0.0 || q.y > 1.0 || q.z > 1.0) return 1.0;
   vec2 texel = 1.0 / vec2(textureSize(uShadowMap, 0));
@@ -211,6 +212,20 @@ Layer readLayer(float layer, vec2 uvNear, vec2 uvFar, float far, float mid) {
   return l;
 }
 
+// A material seen from the side: only what is needed close up.
+// These are read inside a branch, where the GPU cannot work out by itself how much texture detail
+// a pixel covers and falls back to a blur. So the rate of change is measured outside and passed in.
+Layer readSide(float layer, vec2 uv, vec2 dx, vec2 dy) {
+  Layer l;
+  vec3 arh = textureGrad(uArh, vec3(uv, layer), dx, dy).rgb;
+  l.albedo = textureGrad(uAlbedo, vec3(uv, layer), dx, dy).rgb;
+  l.bump = textureGrad(uNormal, vec3(uv, layer), dx, dy).xy * 2.0 - 1.0;
+  l.ao = arh.r;
+  l.rough = arh.g;
+  l.height = arh.b;
+  return l;
+}
+
 void main() {
   // The sea is drawn first and without depth, so ground under it must not be drawn at all.
   if (vWorld.y < 0.0) discard;
@@ -248,7 +263,7 @@ void main() {
   // Loose ash and cinder slide off steep ground, leaving rock and scree.
   float bare = smoothstep(0.14, 0.30, slope);
   w.z *= 1.0 - bare;
-  w.w *= 1.0 - bare * 0.7;
+  w.w *= 1.0 - bare;
   w.y += bare * 0.4;
 
   vec2 uvFar = mat2(0.93, 0.37, -0.37, 0.93) * vWorld.xz * FAR_SCALE;
@@ -256,32 +271,46 @@ void main() {
 
   float mid = smoothstep(25.0, 90.0, dist) * 0.5;
   Layer lava = readLayer(0.0, vWorld.xz / REPEAT_M.x, uvFar, far, mid);
-  Layer scree = readLayer(1.0, vWorld.xz / (REPEAT_M.y * mix(1.0, 0.45, verge)), uvFar, far, mid);
+  Layer scree = readLayer(1.0, vWorld.xz / REPEAT_M.y, uvFar, far, mid);
+  // Beside the road the gravel is finer. That is a second reading at a fixed, smaller size, mixed
+  // in: changing the size of one reading from place to place would smear it across the ground.
+  Layer gravel = readLayer(1.0, vWorld.xz / (REPEAT_M.y * 0.45), uvFar, far, mid);
+  scree.albedo = mix(scree.albedo, gravel.albedo, verge);
+  scree.bump = mix(scree.bump, gravel.bump, verge);
+  scree.ao = mix(scree.ao, gravel.ao, verge);
+  scree.rough = mix(scree.rough, gravel.rough, verge);
+  scree.height = mix(scree.height, gravel.height, verge);
   Layer ash = readLayer(2.0, vWorld.xz / REPEAT_M.z, uvFar, far, mid);
   Layer cinder = readLayer(3.0, vWorld.xz / REPEAT_M.w, uvFar, far, mid);
 
-  // On steep ground a texture laid from above is stretched into streaks. There, rock and scree
-  // are laid from the side instead. Ash and cinder do not lie on ground that steep.
-  // Only where the ground is steeper than 45 degrees does the side view beat the view from above.
-  // The switch is kept narrow: half of each view at once looks like a double exposure.
-  float side = smoothstep(0.36, 0.44, slope) * (1.0 - far);
-  bool faceX = abs(base.x) > abs(base.z);
-  vec2 sideBump = vec2(0.0);
-  if (side > 0.001) {
-    vec2 uvSide = faceX ? vWorld.zy : vWorld.xy;
-    Layer lavaSide = readLayer(0.0, uvSide / REPEAT_M.x, uvFar, far, mid);
-    Layer screeSide = readLayer(1.0, uvSide / REPEAT_M.y, uvFar, far, mid);
-    lava.albedo = mix(lava.albedo, lavaSide.albedo, side);
-    lava.ao = mix(lava.ao, lavaSide.ao, side);
-    lava.rough = mix(lava.rough, lavaSide.rough, side);
-    lava.height = mix(lava.height, lavaSide.height, side);
-    scree.albedo = mix(scree.albedo, screeSide.albedo, side);
-    scree.ao = mix(scree.ao, screeSide.ao, side);
-    scree.rough = mix(scree.rough, screeSide.rough, side);
-    scree.height = mix(scree.height, screeSide.height, side);
-    sideBump = lavaSide.bump * 1.25 + screeSide.bump;   // weighted below with the materials' shares
-    lava.bump *= 1.0 - side;
-    scree.bump *= 1.0 - side;
+  // On a slope a texture laid from above is stretched into streaks. Rock and scree are therefore
+  // also laid from both sides, and the three views are mixed by how squarely each faces the
+  // ground. Ash and cinder do not lie on ground steep enough to need it.
+  vec3 facing = pow(abs(base), vec3(6.0));
+  facing /= facing.x + facing.y + facing.z;
+  vec2 sides = facing.xz * (1.0 - far);
+  vec3 sideNormal = vec3(0.0);
+  vec3 changeX = dFdx(vWorld);
+  vec3 changeY = dFdy(vWorld);
+  if (sides.x + sides.y > 0.02) {
+    float top = 1.0 - sides.x - sides.y;
+    Layer lavaX = readSide(0.0, vWorld.zy / REPEAT_M.x, changeX.zy / REPEAT_M.x, changeY.zy / REPEAT_M.x);
+    Layer lavaZ = readSide(0.0, vWorld.xy / REPEAT_M.x, changeX.xy / REPEAT_M.x, changeY.xy / REPEAT_M.x);
+    Layer screeX = readSide(1.0, vWorld.zy / REPEAT_M.y, changeX.zy / REPEAT_M.y, changeY.zy / REPEAT_M.y);
+    Layer screeZ = readSide(1.0, vWorld.xy / REPEAT_M.y, changeX.xy / REPEAT_M.y, changeY.xy / REPEAT_M.y);
+    lava.albedo = lava.albedo * top + lavaX.albedo * sides.x + lavaZ.albedo * sides.y;
+    lava.ao = lava.ao * top + lavaX.ao * sides.x + lavaZ.ao * sides.y;
+    lava.rough = lava.rough * top + lavaX.rough * sides.x + lavaZ.rough * sides.y;
+    lava.height = lava.height * top + lavaX.height * sides.x + lavaZ.height * sides.y;
+    scree.albedo = scree.albedo * top + screeX.albedo * sides.x + screeZ.albedo * sides.y;
+    scree.ao = scree.ao * top + screeX.ao * sides.x + screeZ.ao * sides.y;
+    scree.rough = scree.rough * top + screeX.rough * sides.x + screeZ.rough * sides.y;
+    scree.height = scree.height * top + screeX.height * sides.x + screeZ.height * sides.y;
+    vec2 bx = lavaX.bump * 1.25 + screeX.bump;
+    vec2 bz = lavaZ.bump * 1.25 + screeZ.bump;
+    sideNormal = (vec3(0.0, bx.y, bx.x) * sides.x + vec3(bz.x, bz.y, 0.0) * sides.y) * 0.5;
+    lava.bump *= top;
+    scree.bump *= top;
   }
 
   // Blend by height so stones stand through dust instead of fading into it.
@@ -300,10 +329,12 @@ void main() {
   float tone = fbm(vWorld.xz * 0.0031) * 0.6 + fbm(vWorld.xz * 0.027 + 7.0) * 0.4;
   albedo *= 0.72 + 0.56 * tone;
   albedo = mix(albedo, albedo * vec3(1.12, 1.0, 0.86), ground.b * 0.5);
+  // Scree below a cinder cone carries its red.
+  albedo = mix(albedo, albedo * vec3(1.3, 0.82, 0.7), ground.g * bare * 0.6);
   // Younger lava is darker and greyer than the weathered ground around it. Flows are tongues
   // running downhill, here drawn from the baked flow map and from broad patches.
   float flows = clamp(ground.r * 1.2 + smoothstep(0.52, 0.68, fbm(vWorld.xz * 0.0019 + 3.0)) * 0.8, 0.0, 1.0);
-  albedo = mix(albedo, vec3(dot(albedo, vec3(0.33))) * vec3(0.52, 0.52, 0.55), flows * 0.75 * (1.0 - verge));
+  albedo = mix(albedo, vec3(dot(albedo, vec3(0.33))) * vec3(0.42, 0.42, 0.45), flows * 0.85 * (1.0 - verge));
   // A dark wet band where the sea reaches.
   float wet = 1.0 - smoothstep(0.6, 2.6, vWorld.y);
   albedo *= 1.0 - wet * 0.45;
@@ -311,12 +342,12 @@ void main() {
 
   // Texture bumps are measured with x east and y north; fold them onto the ground normal.
   vec3 N = base + vec3(bump.x, 0.0, -bump.y) * mix(0.95, 0.5, far);
-  vec2 sb = sideBump * side * (b.x + b.y) * 0.5;
-  N += faceX ? vec3(0.0, sb.y, sb.x) : vec3(sb.x, sb.y, 0.0);
+  N += sideNormal * (b.x + b.y);
   N = normalize(N);
 
   float shadow = min(light.b, nearShadow(vWorld, base));
-  vec3 colour = shade(albedo, clamp(rough, 0.55, 1.0), 0.035, N, V, shadow, ao, light.a);
+  // Bare ground is matt: without this floor, slopes seen towards the sun take on a sheen like wet sand.
+  vec3 colour = shade(albedo, clamp(rough, 0.82, 1.0), 0.02, N, V, shadow, ao, light.a);
   gl_FragColor = vec4(applyHaze(colour, vWorld), 1.0);
 }
 `;
@@ -504,5 +535,114 @@ void main() {
   // The image has no ground; below the horizon, continue the haze so nothing shows through gaps.
   vec3 sky = skyRadiance(vec3(dir.x, max(dir.y, 0.0), dir.z), 0.0);
   gl_FragColor = vec4(sky, 1.0);
+}
+`;
+
+// ------------------------------------------------------------------------------------ rocks and edge blocks
+
+export const PROP_VERTEX = /* glsl */ `
+attribute float aSeed;
+varying vec3 vWorld;
+varying vec3 vNormal;
+varying vec3 vLocal;
+varying float vSeed;
+
+void main() {
+  vec4 world = instanceMatrix * vec4(position, 1.0);
+  vWorld = world.xyz;
+  vNormal = normalize(mat3(instanceMatrix) * normal);
+  vLocal = position;
+  vSeed = aSeed;
+  gl_Position = projectionMatrix * viewMatrix * world;
+}
+`;
+
+export const ROCK_FRAGMENT = /* glsl */ `
+${COMMON}
+
+uniform sampler2D uLight;
+uniform sampler2DArray uAlbedo;
+uniform sampler2DArray uNormal;
+uniform sampler2DArray uArh;
+uniform vec4 uIsland;
+uniform vec3 uTint[4];
+
+varying vec3 vWorld;
+varying vec3 vNormal;
+varying vec3 vLocal;
+varying float vSeed;
+
+void main() {
+  vec3 n = normalize(vNormal);
+  vec3 V = normalize(cameraPosition - vWorld);
+  vec4 light = texture(uLight, (vWorld.xz - uIsland.xy) * uIsland.zw);
+
+  // The lava texture laid on from three sides, each rock starting at its own place in it.
+  vec3 facing = pow(abs(n), vec3(5.0));
+  facing /= facing.x + facing.y + facing.z;
+  vec3 p = vWorld / 1.9 + vSeed * 17.0;
+  vec3 albedo = texture(uAlbedo, vec3(p.zy, 0.0)).rgb * facing.x
+              + texture(uAlbedo, vec3(p.xz, 0.0)).rgb * facing.y
+              + texture(uAlbedo, vec3(p.xy, 0.0)).rgb * facing.z;
+  vec3 arh = texture(uArh, vec3(p.zy, 0.0)).rgb * facing.x
+           + texture(uArh, vec3(p.xz, 0.0)).rgb * facing.y
+           + texture(uArh, vec3(p.xy, 0.0)).rgb * facing.z;
+  vec2 bx = texture(uNormal, vec3(p.zy, 0.0)).xy * 2.0 - 1.0;
+  vec2 by = texture(uNormal, vec3(p.xz, 0.0)).xy * 2.0 - 1.0;
+  vec2 bz = texture(uNormal, vec3(p.xy, 0.0)).xy * 2.0 - 1.0;
+  vec3 N = normalize(n + (vec3(0.0, bx.y, bx.x) * facing.x + vec3(by.x, 0.0, -by.y) * facing.y + vec3(bz.x, bz.y, 0.0) * facing.z) * 0.9);
+
+  // No two rocks are the same shade, and dust settles on their tops and around their feet.
+  // Weathered basalt is brown-grey, a good deal lighter than a fresh break.
+  albedo = albedo * vec3(2.3, 2.05, 1.85) * uTint[0] * (0.6 + 0.8 * fract(vSeed * 7.31)) + vec3(0.012, 0.010, 0.008);
+  vec3 dust = uTint[2] * 0.5;
+  float dusty = smoothstep(0.55, 0.95, n.y) * 0.45 + smoothstep(-0.1, -0.45, vLocal.y) * 0.6;
+  albedo = mix(albedo, dust, clamp(dusty, 0.0, 0.8));
+
+  float shadow = min(light.b, nearShadow(vWorld, n));
+  // Where a rock meets the ground, little sky reaches it.
+  float contact = mix(0.45, 1.0, smoothstep(-0.45, 0.1, vLocal.y));
+  vec3 colour = shade(albedo, clamp(arh.g, 0.6, 1.0), 0.035, N, V, shadow, arh.r * contact, light.a);
+  gl_FragColor = vec4(applyHaze(colour, vWorld), 1.0);
+}
+`;
+
+export const BLOCK_FRAGMENT = /* glsl */ `
+${COMMON}
+
+uniform sampler2D uLight;
+uniform vec4 uIsland;
+
+varying vec3 vWorld;
+varying vec3 vNormal;
+varying vec3 vLocal;
+varying float vSeed;
+
+void main() {
+  vec3 N = normalize(vNormal);
+  vec3 V = normalize(cameraPosition - vWorld);
+  vec4 light = texture(uLight, (vWorld.xz - uIsland.xy) * uIsland.zw);
+
+  // White paint over concrete: chipped at the corners, stained by rain, splashed with dirt low down.
+  vec3 q = vLocal * 34.0 + vSeed * 31.0;
+  float grain = fbm(q.xy + q.z) * 0.6 + fbm(q.zy * 2.3 - q.x) * 0.4;
+  // How close to an edge: the second-largest of the three distances from the centre, each as a share of the half-size.
+  vec3 reach = abs(vLocal) / vec3(0.21, 0.24, 0.21);
+  float second = reach.x + reach.y + reach.z - max(max(reach.x, reach.y), reach.z) - min(min(reach.x, reach.y), reach.z);
+  float corner = smoothstep(0.82, 0.97, second);
+  // Paint wears through at the corners and edges, hardly anywhere else.
+  float paint = 1.0 - corner * smoothstep(0.35, 0.6, grain) - smoothstep(0.78, 0.9, grain) * 0.5;
+  vec3 concrete = vec3(0.30, 0.285, 0.26) * (0.75 + 0.5 * grain);
+  vec3 white = vec3(0.62, 0.61, 0.57) * (0.92 + 0.16 * grain);
+  vec3 albedo = mix(concrete, white, paint);
+  float streak = fbm(vec2((vLocal.x + vLocal.z) * 26.0 + vSeed * 9.0, vLocal.y * 3.0));
+  albedo *= 1.0 - smoothstep(0.5, 0.8, streak) * 0.22 * (1.0 - step(0.9, N.y));
+  float splash = smoothstep(-0.05, -0.24, vLocal.y) * (0.5 + 0.5 * grain);
+  albedo = mix(albedo, vec3(0.17, 0.145, 0.125), splash * 0.7);
+
+  float shadow = min(light.b, nearShadow(vWorld, N));
+  float contact = mix(0.55, 1.0, smoothstep(-0.24, 0.0, vLocal.y));
+  vec3 colour = shade(albedo, 0.82, 0.04, N, V, shadow, contact, light.a);
+  gl_FragColor = vec4(applyHaze(colour, vWorld), 1.0);
 }
 `;

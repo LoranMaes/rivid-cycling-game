@@ -257,9 +257,71 @@ def detail_patch(h: np.ndarray, road: dict) -> tuple[np.ndarray, np.ndarray]:
     cols = lo[1] + np.arange(shape[1]) * PATCH / GRID
     patch = ndi.map_coordinates(h, np.meshgrid(rows, cols, indexing="ij"), order=3, mode="nearest")
     # Metre-scale lumps: clinker, small ledges and hollows.
-    patch += fractal(shape, 9 / PATCH, 4, seed=21, ridged=True) * 0.55 + fractal(shape, 2.5 / PATCH, 2, seed=22) * 0.10
+    patch += fractal(shape, 9 / PATCH, 4, seed=21, ridged=True) * 0.8 + fractal(shape, 2.5 / PATCH, 2, seed=22) * 0.16
     patch = carve(patch.astype(np.float32), lo, PATCH, road)
     return patch, lo
+
+
+def scatter_props(patch: np.ndarray, patch_lo: np.ndarray, road: dict) -> tuple[np.ndarray, np.ndarray]:
+    """Loose rocks on the ground near the road, and the painted blocks that edge it above a drop.
+
+    Rocks:  x, y, z, size, turn, squash, variant, tilt   (one row each)
+    Blocks: x, y, z, heading                             (one row each)
+    """
+    log("placing rocks and edge blocks")
+    rng = np.random.default_rng(61)
+    road_xy = road["rc"] * GRID  # metres (south, east)
+    tree = cKDTree(road_xy)
+    origin = road_xy[0]
+
+    def ground(south: np.ndarray, east: np.ndarray) -> np.ndarray:
+        rows = (south / GRID - patch_lo[0]) * GRID / PATCH
+        cols = (east / GRID - patch_lo[1]) * GRID / PATCH
+        return sample(patch, np.clip(rows, 0, patch.shape[0] - 1), np.clip(cols, 0, patch.shape[1] - 1), order=1)
+
+    # Rocks lie in drifts rather than evenly: more where a broad noise is high, fewer far from the road.
+    count = 70000
+    south = patch_lo[0] * GRID + rng.uniform(3, patch.shape[0] - 4, count) * PATCH
+    east = patch_lo[1] * GRID + rng.uniform(3, patch.shape[1] - 4, count) * PATCH
+    distance, _ = tree.query(np.column_stack([south, east]))
+    drift = fractal(patch.shape, 16 / PATCH, 3, seed=62)
+    rows = (south / GRID - patch_lo[0]) * GRID / PATCH
+    cols = (east / GRID - patch_lo[1]) * GRID / PATCH
+    chance = np.clip(0.18 + sample(drift, rows, cols) * 1.5, 0.02, 1.0) * np.clip(1.25 - distance / 115.0, 0.0, 1.0)
+    keep = (distance > 4.9) & (distance < 115.0) & (rng.uniform(0, 1, count) < chance)
+    south, east, distance = south[keep], east[keep], distance[keep]
+    # Mostly fist to football size, a few boulders. Nothing large right beside the asphalt.
+    size = np.clip(0.16 + rng.pareto(2.2, keep.sum()) * 0.2, 0.16, 1.9)
+    size = np.where(distance < 7.5, np.minimum(size, 0.42), size)
+    rocks = np.column_stack(
+        [
+            east - origin[1],
+            ground(south, east) - size * 0.3,  # sunk a little, as stones are
+            south - origin[0],
+            size,
+            rng.uniform(0, 2 * np.pi, keep.sum()),
+            rng.uniform(0.5, 0.95, keep.sum()),
+            rng.integers(0, 3, keep.sum()),
+            rng.uniform(-0.35, 0.35, keep.sum()),
+        ]
+    ).astype(np.float32)
+
+    # Blocks: wherever the ground falls away beside the road, one every four metres.
+    tangent = np.gradient(road_xy, axis=0)
+    tangent /= np.linalg.norm(tangent, axis=1, keepdims=True)
+    normal = np.column_stack([-tangent[:, 1], tangent[:, 0]])
+    blocks = []
+    for i in range(2, len(road_xy) - 2, 4):
+        for side in (-1.0, 1.0):
+            beyond = road_xy[i] + normal[i] * side * (ROAD_HALF_WIDTH + SHOULDER + 7.0)
+            drop = road["z"][i] - ground(beyond[:1], beyond[1:])[0]
+            if drop > 1.5:
+                at = road_xy[i] + normal[i] * side * (ROAD_HALF_WIDTH + 0.85)
+                heading = np.arctan2(tangent[i, 1], -tangent[i, 0])
+                blocks.append([at[1] - origin[1], road["z"][i] - 0.15, at[0] - origin[0], heading])
+    blocks = np.array(blocks, np.float32).reshape(-1, 4)
+    log(f"props: {len(rocks):,} rocks, {len(blocks)} edge blocks")
+    return rocks, blocks
 
 
 # ============================================================================ 3. baked light
@@ -364,7 +426,7 @@ def build_mesh(
     rng = np.random.default_rng(41)
 
     # Each band is a grid of points kept only within a range of distances from the road.
-    bands = [(0, 16, 1.0), (16, 60, 2.5), (60, 200, 6.0), (200, 600, 14.0), (600, 1800, 28.0), (1800, 5000, 48.0), (5000, 1e9, 75.0)]
+    bands = [(0, 22, 0.8), (22, 70, 1.8), (70, 200, 5.0), (200, 600, 13.0), (600, 1800, 28.0), (1800, 5000, 48.0), (5000, 1e9, 75.0)]
     points = []
     lo_xy, hi_xy = road_xy.min(axis=0), road_xy.max(axis=0)
     for near, far, spacing in bands:
@@ -502,6 +564,7 @@ def main() -> None:
     road = lay_out_road(h)
     h = carve(h, np.zeros(2), GRID, road)
     patch, patch_lo = detail_patch(h, road)
+    rocks, blocks = scatter_props(patch, patch_lo, road)
     shadow, sky = bake_light(h)
     colour = bake_colour(h, sky)
     position, triangles, normal, road_distance = build_mesh(h, patch, patch_lo, road)
@@ -517,6 +580,8 @@ def main() -> None:
         [road["rc"][:, 1] * GRID - origin[1], road["z"], road["rc"][:, 0] * GRID - origin[0]]
     ).astype(np.float32)
     centre.tofile(OUT / "road.xyz.f32")
+    rocks.tofile(OUT / "rocks.f32")
+    blocks.tofile(OUT / "blocks.f32")
 
     world = {
         "version": 1,
@@ -543,6 +608,12 @@ def main() -> None:
             "spacingM": ROAD_STEP,
             "halfWidthM": ROAD_HALF_WIDTH,
             "shoulderM": SHOULDER,
+        },
+        "props": {
+            "rocks": "rocks.f32",
+            "rockCount": int(len(rocks)),
+            "blocks": "blocks.f32",
+            "blockCount": int(len(blocks)),
         },
         "sun": {
             "azimuthDeg": SUN_AZIMUTH_DEG,

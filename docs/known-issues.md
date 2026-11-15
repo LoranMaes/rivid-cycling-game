@@ -2,15 +2,19 @@
 
 Things found and deliberately left for later. Remove a line when it is fixed.
 
-## The look (for the review of the first stretch)
+## The look
 
-- Banks beside the road are soft where the texture laid from above meets the one laid from the side.
-- The ground reads as brown desert more than dark lava; lava flows are faint.
-- No boulders, rocks or other small geometry: the ground is texture on smooth shapes.
-- The sky is clear with little cloud. The sun's shadows near the camera are sharp but few things cast them.
-- No road furniture (guard rails, walls, markers).
-- Frame time on the M3 Pro, measured with the GPU made to finish each frame: 16 ms at 2268x1473 and
-  25.6 ms at 3024x1964. The ride renders at 1.25x CSS pixels to stay above 60 frames per second.
+Done in the polish pass of 2026-11-15: rock and scree are laid from three sides on slopes, the ground is
+darker, 7,000 loose rocks and boulders cast shadows near the road, and painted blocks edge the road above
+drops.
+
+Still open:
+
+- Rocks only exist within about 115 m of the road. Beyond that the ground is texture on smooth shapes.
+- The sky is clear with little cloud.
+- Looking towards the sun, the far ground is pale with haze.
+- Frame time on the M3 Pro with the rocks in, GPU made to finish each frame: about 18.5 ms at 2268x1473.
+  The ride renders at 1.25x CSS pixels (1890x1228), which works out near 13 ms, about 75 frames a second.
 
 ## Code, from the whole-branch review of 2026-11-15
 
