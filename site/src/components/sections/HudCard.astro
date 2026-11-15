@@ -5,7 +5,8 @@
 import { hero } from "../../content/hero";
 import routes from "../../content/routes.generated.json";
 import { hudFrame } from "../../lib/hud";
-import { gradeBand, profileBars, scaledPoints } from "../../lib/profile-path";
+import { gradeTextClass } from "../../lib/grade";
+import { profileBars, scaledPoints } from "../../lib/profile-path";
 import Panel from "../ui/Panel.astro";
 
 interface Props {
@@ -21,14 +22,7 @@ const track = scaledPoints(points, 100, 100);
 const bars = profileBars(points, 1000, 200);
 const [riderX, riderY] = track.find(([x]) => x >= (frame.positionM / climb.lengthM) * 100) ?? [0, 100];
 const fill = { down: "fill-grade-down", flat: "fill-grade-flat", "2": "fill-grade-2", "4": "fill-grade-4", "6": "fill-grade-6", "8": "fill-grade-8" } as const;
-const gradeText = {
-  down: "text-grade-down",
-  flat: "text-grade-flat",
-  "2": "text-grade-2",
-  "4": "text-grade-4",
-  "6": "text-grade-6",
-  "8": "text-grade-8",
-}[gradeBand(frame.gradePct)];
+const gradeText = gradeTextClass(frame.gradePct);
 ---
 
 <Panel
@@ -43,7 +37,7 @@ const gradeText = {
       <span class="text-step-6 font-extrabold tracking-[-0.04em] tabular-nums" data-hud-field="watts">{frame.watts}</span>
       <span class="text-step-1 font-bold">W</span>
     </p>
-    <p class:list={["flex items-baseline gap-1 leading-none", gradeText]}>
+    <p class:list={["flex items-baseline gap-1 leading-none", gradeText]} data-hud-grade>
       <span class="text-step-4 font-extrabold tracking-[-0.03em] tabular-nums" data-hud-field="grade">{frame.gradePct.toFixed(1)}</span>
       <span class="text-step-0 font-bold">%</span>
     </p>
@@ -59,7 +53,7 @@ const gradeText = {
       {bars.map((bar) => <rect x={bar.x} y={bar.y} width={bar.width + 0.6} height={bar.height} class={fill[bar.band]} />)}
     </svg>
     <span
-      class="absolute size-[0.8em] -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-surface bg-accent shadow-[0_0_0_5px_rgb(232_197_71/0.3)] transition-[left,top] duration-300 ease-linear"
+      class="absolute size-[0.8em] -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-surface bg-accent shadow-[0_0_0_5px_color-mix(in_oklab,var(--color-accent)_30%,transparent)] transition-[left,top] duration-300 ease-linear"
       style={`left:${riderX}%;top:${riderY}%`}
       data-hud-rider
       aria-hidden="true"

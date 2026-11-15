@@ -72,6 +72,7 @@ const quiet = tone === "light" ? "text-paper-ink-muted" : "text-ink-muted";
   <p
     id={`${id}-status`}
     aria-live="polite"
+    tabindex="-1"
     class:list={[
       "min-h-[1.45em] pt-3 ps-2 text-step--1",
       "group-data-[state=invalid]/form:text-alert group-data-[state=error]/form:text-alert",

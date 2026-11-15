@@ -17,6 +17,8 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { launch, sleep } from "./chrome.mjs";
 import { FPS, loopFilter, recordFrames } from "./footage.mjs";
+import { realpathSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 
 const BASE = process.env.WORLD_URL ?? "http://localhost:5173/";
 const BRIDGE = process.env.BRIDGE_URL ?? "ws://127.0.0.1:8765";
@@ -57,7 +59,8 @@ export const LOOPS = {
     clip: { query: "route=loop&pitch=-4&yaw=-12&time=18", fromM: 6190, speedMps: 7, seconds: 12 },
     width: 1080,
     height: 1920,
-    files: [[1080, "", 1800, 3000]],
+    // Phones download this one: 720 wide keeps it under 2 MB.
+    files: [[720, "", 1000, 1250]],
   },
   "loop-coast": { clip: { query: "route=loop&pitch=-2&yaw=8&time=18.3", fromM: 330, speedMps: 7, seconds: 10 }, width: 1920, height: 1080 },
   "loop-climb": { clip: { query: "route=climb&pitch=-5&yaw=12&time=17.2", fromM: 3990, speedMps: 4.5, seconds: 10 }, width: 1920, height: 1080 },
@@ -178,13 +181,15 @@ async function loops(work) {
       execFileSync("ffmpeg", [...input, "-filter_complex", filter, "-map", "[v]", "-c:v", "libx264", "-preset", "slow", "-b:v", `${h264Kbps}k`, "-maxrate", `${h264Kbps * 1.5}k`, "-bufsize", `${h264Kbps * 3}k`, "-profile:v", "high", "-movflags", "+faststart", "-an", join(MEDIA, `${name}${suffix}.mp4`)]);
     };
     // [width, file suffix, AV1 kb/s, H.264 kb/s]
-    const outputs = files ?? [[Math.min(width, 1920), "", 2600, 4200], [1280, "-small", 1300, 2200]];
+    // The "-small" files go to phones, so they stay under 2 MB.
+    const outputs = files ?? [[Math.min(width, 1920), "", 2600, 4200], [1280, "-small", 1100, 1250]];
     for (const [w, suffix, av1, h264] of outputs) encode(w, suffix, av1, h264);
     console.log(`wrote ${name} loops`);
   }
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+// Run as a script (not imported)? Compared as real paths, so spaces and symlinks don't fool it.
+if (process.argv[1] && realpathSync(fileURLToPath(import.meta.url)) === realpathSync(process.argv[1])) {
   await mkdir(OUT, { recursive: true });
   await mkdir(MEDIA, { recursive: true });
   const work = await mkdtemp(join(tmpdir(), "marketing-"));

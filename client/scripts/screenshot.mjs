@@ -9,6 +9,8 @@ import { spawn } from "node:child_process";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
+import { realpathSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 
 const CHROME = process.env.CHROME ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 const BASE = process.env.WORLD_URL ?? "http://localhost:5173/";
@@ -130,7 +132,8 @@ export async function capture(shots, { width = WIDTH, height = HEIGHT } = {}) {
   }
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+// Run as a script (not imported)? Compared as real paths, so spaces and symlinks don't fool it.
+if (process.argv[1] && realpathSync(fileURLToPath(import.meta.url)) === realpathSync(process.argv[1])) {
   const [out, query] = process.argv.slice(2);
   if (out) {
     await capture([[resolve(out), query ?? VIEWPOINTS["01-coastal-loop"]]]);

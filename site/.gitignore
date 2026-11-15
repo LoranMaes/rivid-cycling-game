@@ -1,3 +1,6 @@
 .astro/
 dist/
 .impeccable/review/
+dist-e2e/
+test-results/
+playwright-report/

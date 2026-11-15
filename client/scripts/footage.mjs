@@ -11,6 +11,8 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { launch } from "./chrome.mjs";
+import { realpathSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 
 export const FPS = 30;
 export const FADE_S = 1.5;
@@ -51,7 +53,8 @@ const CLIPS = {
   climb: { query: "route=climb&time=17.1&pitch=-3", fromM: 5763, speedMps: 5.5, seconds: 14 },
 };
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+// Run as a script (not imported)? Compared as real paths, so spaces and symlinks don't fool it.
+if (process.argv[1] && realpathSync(fileURLToPath(import.meta.url)) === realpathSync(process.argv[1])) {
   const only = process.argv[2];
   await mkdir(OUT, { recursive: true });
   const chrome = await launch({ port: 9335, width: WIDTH, height: HEIGHT });

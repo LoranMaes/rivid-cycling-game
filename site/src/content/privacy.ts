@@ -30,7 +30,7 @@ export const privacy = {
     {
       heading: "Where it is kept",
       body: [
-        "Buttondown, our newsletter service, stores the list and sends the emails for us as our processor. Buttondown's own privacy policy describes how it protects the data.",
+        "Buttondown, our newsletter service, stores the list and sends the emails for us as our processor. Buttondown is based in the United States, so your address is kept outside the EU; Buttondown's privacy policy describes the safeguards it uses for that transfer.",
       ],
     },
     {

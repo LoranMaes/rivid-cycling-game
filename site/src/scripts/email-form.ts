@@ -34,6 +34,8 @@ export function mountEmailForms(): void {
       if (result === "busy") return;
       if (result === "success") {
         show(form, "success", copy.messages.success);
+        // The focused button is hidden now; keep keyboard users on the message rather than the page top.
+        form.querySelector<HTMLElement>("[data-status]")!.focus();
       } else {
         show(form, "error", copy.messages.error);
         email.focus();

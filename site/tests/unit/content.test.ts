@@ -47,3 +47,18 @@ test("every faq answer stands on its own", () => {
     expect(faq.answer, faq.question).not.toMatch(/^(yes|no)\.?$/i);
   }
 });
+
+import { closing } from "../../src/content/closing";
+import { privacy } from "../../src/content/privacy";
+
+test("the closing promise uses the agreed founding-price wording", () => {
+  expect(closing.lede).toContain("for as long as your subscription stays active");
+});
+
+test("the privacy notice says the list is kept outside the EU", () => {
+  expect(JSON.stringify(privacy)).toMatch(/outside the (EU|European Union)/);
+});
+
+test("nothing on the roadmap reads as free of charge", () => {
+  for (const item of roadmap) expect(item.title, item.title).not.toMatch(/\bfree\b/i);
+});

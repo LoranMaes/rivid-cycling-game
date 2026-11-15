@@ -15,7 +15,7 @@ export const roadmapIntro = {
 } as const;
 
 export const roadmap: RoadmapItem[] = [
-  { stage: "now", title: "Free rides on the island", detail: "The coastal loop and the volcano climb, with a choice at the junction." },
+  { stage: "now", title: "Open rides on the island", detail: "The coastal loop and the volcano climb, with a choice at the junction." },
   { stage: "now", title: "Light that follows your clock", detail: "Morning, midday or golden hour, matched to when you ride." },
   { stage: "now", title: "Ride files with a map", detail: ".FIT export for Strava and Garmin Connect, with a picture for your post." },
   { stage: "next", title: "Desktop app for macOS and Windows", detail: "One download, with your trainer connected inside the app." },

@@ -8,6 +8,8 @@
 
 import { readdir, readFile } from "node:fs/promises";
 import { join, relative } from "node:path";
+import { realpathSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 
 const PX = /(?<![\w.-])\d*\.?\d+px\b/g;
 
@@ -70,7 +72,8 @@ async function* sourceFiles(dir) {
   }
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+// Run as a script (not imported)? Compared as real paths, so spaces and symlinks don't fool it.
+if (process.argv[1] && realpathSync(fileURLToPath(import.meta.url)) === realpathSync(process.argv[1])) {
   const root = join(import.meta.dirname, "..");
   const found = [];
   for await (const path of sourceFiles(join(root, "src"))) {

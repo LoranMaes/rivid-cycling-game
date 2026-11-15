@@ -1,4 +1,4 @@
-// Draws the link-preview picture (public/og.png, 1200×630) and the home-screen icon
+// Draws the link-preview picture (public/og.jpg, 1200×630) and the home-screen icon
 // (public/apple-touch-icon.png, 180×180) with headless Chrome, from the hero render, the logo and
 // the headline, in Archivo.
 //
@@ -50,4 +50,7 @@ async function shoot(html, out, width, height) {
 }
 
 await shoot(og, resolve(root, "public/og.png"), 1200, 630);
+// Messaging apps drop previews above about 300 kB: ship a JPEG.
+execFileSync("magick", [resolve(root, "public/og.png"), "-strip", "-quality", "84", "-interlace", "Plane", resolve(root, "public/og.jpg")]);
+await rm(resolve(root, "public/og.png"));
 await shoot(icon, resolve(root, "public/apple-touch-icon.png"), 180, 180);

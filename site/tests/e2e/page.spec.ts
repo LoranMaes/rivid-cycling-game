@@ -55,6 +55,8 @@ test.describe("the early-access form", () => {
     await form.getByLabel("Email address").fill("rider@example.com");
     await form.getByRole("button", { name: "Join early access" }).dblclick();
     await expect(form.locator("[data-status]")).toHaveText(/Check your inbox/);
+    // The button that had focus is hidden on success; focus moves to the message instead of the page.
+    await expect(form.locator("[data-status]")).toBeFocused();
     expect(sent).toHaveLength(1);
     expect(sent[0]).toContain("rider@example.com");
     expect(sent[0]).toContain("hero");

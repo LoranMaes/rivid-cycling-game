@@ -11,7 +11,7 @@ import Picture from "../ui/Picture.astro";
 <section class="p-frame" aria-labelledby="closing-title">
   <div class="relative isolate flex min-h-[min(48rem,90svh)] items-end overflow-hidden rounded-frame border border-line">
     <Picture src={stills.closing} alt={closing.imageAlt} sizes="100vw" class="absolute inset-0 -z-20" imgClass="size-full object-cover object-[50%_60%]" />
-    <div class="absolute inset-0 -z-10 bg-[linear-gradient(180deg,rgb(14_31_43/0)_15%,rgb(14_31_43/0.55)_50%,rgb(14_31_43/0.8)_100%),linear-gradient(90deg,rgb(14_31_43/0.6)_0%,rgb(14_31_43/0)_65%)]" aria-hidden="true"></div>
+    <div class="absolute inset-0 -z-10 bg-[linear-gradient(180deg,color-mix(in_oklab,var(--color-surface)_0%,transparent)_15%,color-mix(in_oklab,var(--color-surface)_55%,transparent)_50%,color-mix(in_oklab,var(--color-surface)_80%,transparent)_100%),linear-gradient(90deg,color-mix(in_oklab,var(--color-surface)_60%,transparent)_0%,color-mix(in_oklab,var(--color-surface)_0%,transparent)_65%)]" aria-hidden="true"></div>
     <div class="w-full px-[clamp(1.25rem,0.5rem+3.5vw,4.5rem)] pt-40 pb-[clamp(1.5rem,0.8rem+3vw,4rem)]">
       <Heading level={2} id="closing-title" size="xl" class="max-w-[14ch]">{closing.title}</Heading>
       <p class="mt-6 max-w-[36rem] text-step-1 text-ink/85">{closing.lede}</p>
