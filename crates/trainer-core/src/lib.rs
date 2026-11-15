@@ -5,3 +5,5 @@ pub mod sim;
 pub mod transport;
 pub mod config;
 pub mod hub;
+#[cfg(feature = "ble")]
+pub mod ble;

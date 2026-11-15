@@ -13,6 +13,8 @@ serde_json.workspace = true
 tokio.workspace = true
 async-trait.workspace = true
 tracing.workspace = true
+btleplug = { version = "0.13.5", optional = true }
+futures-util = { version = "0.3.34", optional = true }
 
 [dev-dependencies]
 async-trait.workspace = true
@@ -20,3 +22,8 @@ uuid.workspace = true
 tokio = { workspace = true, features = ["test-util"] }
 jsonschema = "0.61.2"
 futures-util = "0.3.34"
+
+[features]
+default = ["ble"]
+# Real Bluetooth through btleplug. Turn off to build the simulator-only core.
+ble = ["dep:btleplug", "dep:futures-util"]

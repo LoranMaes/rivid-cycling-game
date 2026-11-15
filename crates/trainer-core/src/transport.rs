@@ -62,3 +62,56 @@ pub trait DeviceLink: Send + Sync {
 
     async fn disconnect(&self);
 }
+
+type Started = Option<Result<Arc<dyn Transport>, TransportError>>;
+
+/// A transport that starts in the background.
+///
+/// Opening Bluetooth can take seconds, and on macOS it waits for as long as a permission
+/// dialog stays open. Users of a `LazyTransport` never wait for that: until start-up has
+/// finished, every request fails at once with `Unavailable`, and works as soon as it has.
+pub struct LazyTransport {
+    started: tokio::sync::watch::Receiver<Started>,
+    not_ready: String,
+}
+
+impl LazyTransport {
+    /// Runs `init` on a background task. `not_ready` is the message for requests made before it finishes.
+    /// Must be called inside a Tokio runtime.
+    pub fn start<F>(init: F, not_ready: impl Into<String>) -> Arc<Self>
+    where
+        F: Future<Output = Result<Arc<dyn Transport>, TransportError>> + Send + 'static,
+    {
+        let (tx, started) = tokio::sync::watch::channel(None);
+        tokio::spawn(async move {
+            let _ = tx.send(Some(init.await));
+        });
+        Arc::new(Self { started, not_ready: not_ready.into() })
+    }
+
+    fn get(&self) -> Result<Arc<dyn Transport>, TransportError> {
+        match &*self.started.borrow() {
+            Some(result) => result.clone(),
+            None => Err(TransportError::Unavailable(self.not_ready.clone())),
+        }
+    }
+
+    /// Waits up to `timeout` for start-up to finish, and reports how it went.
+    pub async fn wait_ready(&self, timeout: Duration) -> Result<(), TransportError> {
+        let mut started = self.started.clone();
+        // An error here means start-up was dropped or timed out; `get` then gives the right answer.
+        let _ = tokio::time::timeout(timeout, started.wait_for(Option::is_some)).await;
+        self.get().map(|_| ())
+    }
+}
+
+#[async_trait]
+impl Transport for LazyTransport {
+    async fn scan(&self, duration: Duration, found: mpsc::Sender<DeviceInfo>) -> Result<(), TransportError> {
+        self.get()?.scan(duration, found).await
+    }
+
+    async fn connect(&self, device_id: &str) -> Result<Arc<dyn DeviceLink>, TransportError> {
+        self.get()?.connect(device_id).await
+    }
+}
