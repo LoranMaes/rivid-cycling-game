@@ -7,6 +7,7 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/preact";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DEFAULT_PROFILE } from "../profile/profile";
+import type { RideAudio, RideSoundState, Volumes } from "../audio";
 import { DEFAULT_SETTINGS } from "../settings/settings";
 import type { WorldData } from "../world/loadWorld";
 import { type CameraPose, carryOver, easeFrom, SETTLE_S } from "../ride/camera";
@@ -284,5 +285,78 @@ describe("the view settling onto another road", () => {
       settled.position.forEach((value, i) => expect(value).toBeCloseTo(own.position[i] ?? 0, 6));
       settled.lookAt.forEach((value, i) => expect(value).toBeCloseTo(own.lookAt[i] ?? 0, 6));
     });
+  });
+});
+
+describe("sound", () => {
+  /** A stand-in for the sound engine that notes what it is told. */
+  function recorder() {
+    const heard = { started: 0, stopped: 0, volumes: [] as Volumes[], states: [] as RideSoundState[] };
+    const audio: RideAudio = {
+      start: () => {
+        heard.started += 1;
+        return Promise.resolve();
+      },
+      update: (state) => void heard.states.push({ ...state }),
+      setVolumes: (volumes) => void heard.volumes.push({ ...volumes }),
+      stop: () => void (heard.stopped += 1),
+    };
+    return { heard, createAudio: () => audio };
+  }
+
+  async function ridingWithSound(settings = DEFAULT_SETTINGS) {
+    const sound = recorder();
+    const view = render(<RideView link={link} onExit={onExit} profile={DEFAULT_PROFILE} settings={settings} createAudio={sound.createAudio} />);
+    await settle();
+    await act(async () => world.finishLoading?.(island()));
+    await settle();
+    return { ...sound, view };
+  }
+
+  it("starts with the ride, at the volumes the rider chose, and stops with it", async () => {
+    const volumes = { master: 0.5, music: 0.1, effects: 0.8 };
+    const { heard, view } = await ridingWithSound({ ...DEFAULT_SETTINGS, volumes });
+    pass(1);
+    expect(heard.started).toBeGreaterThanOrEqual(1);
+    expect(heard.volumes[0]).toEqual(volumes);
+    expect(heard.stopped).toBe(0);
+    view.unmount();
+    // The framework tidies up after an unmount on its next turn.
+    pass(0.1);
+    expect(heard.stopped).toBe(1);
+  });
+
+  it("is told every frame how fast the rider goes, how hard they push and how steep it is", async () => {
+    const { heard } = await ridingWithSound();
+    pass(20);
+    const now = heard.states.at(-1);
+    expect(heard.states.length).toBeGreaterThan(600);
+    expect(now?.speedMps).toBeGreaterThan(3);
+    expect(now).toMatchObject({ powerW: 200, cadenceRpm: 90, paused: false });
+    expect(now?.gradePct).toBeCloseTo(2, 1);
+    for (const key of ["coast", "rain", "night"] as const) {
+      expect(now?.[key]).toBeGreaterThanOrEqual(0);
+      expect(now?.[key]).toBeLessThanOrEqual(1);
+    }
+  });
+
+  it("is told the ride is paused while the menu is open, and that it goes on after", async () => {
+    const { heard } = await ridingWithSound();
+    pass(10);
+    escape();
+    pass(2);
+    expect(heard.states.at(-1)?.paused).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Carry on" }));
+    pass(2);
+    expect(heard.states.at(-1)?.paused).toBe(false);
+  });
+
+  it("rides in silence where there is no sound to be had", async () => {
+    render(<RideView link={link} onExit={onExit} profile={DEFAULT_PROFILE} settings={DEFAULT_SETTINGS} createAudio={() => null} />);
+    await settle();
+    await act(async () => world.finishLoading?.(island()));
+    await settle();
+    pass(5);
+    expect(text("hud-time")).toBe("0:04");
   });
 });

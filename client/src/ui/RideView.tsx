@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "preact/hooks";
+import { createRideAudio, type RideAudio, type RideSoundState } from "../audio";
 import { Logo } from "../brand/Logo";
 import { type CameraPose, cameraPose, carryOver, easeFrom, type PoseCarry, SETTLE_S } from "../ride/camera";
 import type { Profile } from "../profile/profile";
@@ -97,7 +98,17 @@ export interface RideViewProps {
   routeId?: string | null;
   /** Metres along the route to start at. For development and screenshots. */
   startAtM?: number;
+  /** Makes the ride's sound; `null` where there is none to be had. Replaceable so tests need no sound card. */
+  createAudio?: (options: { ftpW: number }) => RideAudio | null;
 }
+
+/** The game's own sound, where the browser can make any. */
+const browserAudio = (options: { ftpW: number }): RideAudio | null =>
+  typeof AudioContext === "undefined" ? null : createRideAudio(undefined, options);
+
+/** Height above the sea at which the surf can no longer be heard, and the height of the crater rim. */
+const SEA_HEARD_TO_M = 170;
+const RIM_M = 600;
 
 /**
  * The world, ridden from the trainer's power.
@@ -106,7 +117,7 @@ export interface RideViewProps {
  * far and the ways on (carry on, save and finish, discard). While the world is still loading
  * there is no ride to pause, and Escape simply leaves.
  */
-export function RideView({ link, onExit, profile, settings, routeId = null, startAtM = 0 }: RideViewProps) {
+export function RideView({ link, onExit, profile, settings, routeId = null, startAtM = 0, createAudio = browserAudio }: RideViewProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [message, setMessage] = useState<string | null>(null);
   /** Share of the world loaded, 0 to 1; `null` once the ride is running. */
@@ -268,6 +279,24 @@ export function RideView({ link, onExit, profile, settings, routeId = null, star
           : null;
       };
 
+      // Sound: made as the ride goes, from what the ride is doing. Browsers only let a page make
+      // sound once the rider has clicked or pressed something, so it is (re)started on those too.
+      const audio = createAudio({ ftpW: profile.ftpW });
+      audio?.setVolumes(settings.volumes);
+      const wake = (): void => void audio?.start();
+      wake();
+      for (const event of ["pointerdown", "keydown", "visibilitychange"] as const) {
+        window.addEventListener(event, wake);
+        cleanups.push(() => window.removeEventListener(event, wake));
+      }
+      cleanups.push(() => audio?.stop());
+      const sound: RideSoundState & { altitude: number } = {
+        speedMps: 0, cadenceRpm: null, powerW: null, gradePct: 0, paused: true,
+        coast: 1, rain: 0, windMps: 3, night: 0, altitude: 0, event: null,
+      };
+      let lapsHeard = 0;
+      let directionHeard: 1 | -1 = 1;
+
       // Changing roads, the view swings across from where it was instead of snapping.
       let shown: CameraPose | null = null;
       let carried: { carry: PoseCarry; before: CameraPose; atMs: number } | null = null;
@@ -320,7 +349,31 @@ export function RideView({ link, onExit, profile, settings, routeId = null, star
         }
 
         // The sun stands where the rider's clock says, and moves as the ride goes on.
-        world.setSun(islandSun(new Date(), settings.timeOfDay));
+        const sun = islandSun(new Date(), settings.timeOfDay);
+        world.setSun(sun);
+
+        if (audio) {
+          sound.speedMps = ride.state.speedMps;
+          sound.cadenceRpm = telemetry?.cadenceRpm ?? null;
+          sound.powerW = telemetry?.powerW ?? null;
+          sound.gradePct = ride.state.gradePct;
+          sound.paused = held || ride.state.paused;
+          // The road by the sea is low; the surf fades as the climb gains height.
+          sound.coast = Math.min(Math.max(1 - (here.y - 20) / (SEA_HEARD_TO_M - 20), 0), 1);
+          sound.altitude = Math.min(Math.max(here.y / RIM_M, 0), 1);
+          sound.night = Math.min(Math.max((6 - sun.elevationDeg) / 12, 0), 1);
+          // A cue for the moments worth one: a change of road, a lap, the top of a climb.
+          sound.event = changedRoads
+            ? "junction"
+            : ride.state.lap > lapsHeard
+              ? "lap"
+              : !route.closed && directionHeard === 1 && ride.state.direction === -1
+                ? "summit"
+                : null;
+          lapsHeard = ride.state.lap;
+          directionHeard = ride.state.direction;
+          audio.update(sound, dt);
+        }
         let pose = cameraPose(seen[navigator.routeId] ?? route, ride.state);
         if (changedRoads && shown) carried = { carry: carryOver(shown, pose), before: shown, atMs: now };
         if (carried) {

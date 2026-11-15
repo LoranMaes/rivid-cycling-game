@@ -15,6 +15,7 @@ describe("validateSettings", () => {
 
   it("keeps what is valid and replaces only what is not", () => {
     expect(validateSettings({ quality: "fast", timeOfDay: "sunset", showFrameRate: true })).toEqual({
+      ...DEFAULT_SETTINGS,
       quality: "fast",
       timeOfDay: "sunset",
       showFrameRate: true,
@@ -28,7 +29,29 @@ describe("validateSettings", () => {
   });
 
   it("starts balanced, following the clock, without the frame-rate readout", () => {
-    expect(DEFAULT_SETTINGS).toEqual({ quality: "balanced", timeOfDay: "clock", showFrameRate: false });
+    expect(DEFAULT_SETTINGS).toMatchObject({ quality: "balanced", timeOfDay: "clock", showFrameRate: false });
+  });
+});
+
+describe("sound and view settings", () => {
+  it("start with sound on at moderate levels and the handlebars in view", () => {
+    expect(DEFAULT_SETTINGS.volumes.master).toBeGreaterThan(0.5);
+    expect(DEFAULT_SETTINGS.volumes.music).toBeGreaterThan(0);
+    expect(DEFAULT_SETTINGS.volumes.effects).toBeGreaterThan(0);
+    expect(DEFAULT_SETTINGS.cockpit).toBe("sleeves");
+  });
+
+  it("keep volumes between silent and full, and fall back for anything that is not a number", () => {
+    const loud = validateSettings({ volumes: { master: 7, music: -2, effects: "loud" } });
+    expect(loud.volumes).toEqual({ master: 1, music: 0, effects: DEFAULT_SETTINGS.volumes.effects });
+    expect(validateSettings({ volumes: "all" }).volumes).toEqual(DEFAULT_SETTINGS.volumes);
+    expect(validateSettings({ volumes: { master: Number.NaN } }).volumes.master).toBe(DEFAULT_SETTINGS.volumes.master);
+  });
+
+  it("accept only the views there are", () => {
+    for (const view of ["sleeves", "bare", "bike", "off"]) expect(validateSettings({ cockpit: view }).cockpit).toBe(view);
+    expect(validateSettings({ cockpit: "helicopter" }).cockpit).toBe("sleeves");
+    expect(validateSettings({ cockpit: "toString" }).cockpit).toBe("sleeves");
   });
 });
 
@@ -44,8 +67,9 @@ describe("QUALITY", () => {
 describe("local settings store", () => {
   it("remembers what was saved", () => {
     const storage = memory();
-    createLocalSettingsStore(storage).save({ quality: "fast", timeOfDay: "morning", showFrameRate: true });
-    expect(createLocalSettingsStore(storage).load()).toEqual({ quality: "fast", timeOfDay: "morning", showFrameRate: true });
+    const chosen = { ...DEFAULT_SETTINGS, quality: "fast" as const, timeOfDay: "morning" as const, showFrameRate: true };
+    createLocalSettingsStore(storage).save(chosen);
+    expect(createLocalSettingsStore(storage).load()).toEqual(chosen);
   });
 
   it("gives the defaults when nothing or rubbish is stored", () => {

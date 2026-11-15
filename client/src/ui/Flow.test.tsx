@@ -213,7 +213,7 @@ describe("settings", () => {
     fireEvent.click(screen.getByRole("radio", { name: /Fastest/ }));
     fireEvent.click(screen.getByRole("radio", { name: "Sunset" }));
     fireEvent.click(screen.getByRole("checkbox", { name: "Show the frame rate while riding" }));
-    expect(store.saved.at(-1)).toEqual({ quality: "fast", timeOfDay: "sunset", showFrameRate: true });
+    expect(store.saved.at(-1)).toEqual({ ...DEFAULT_SETTINGS, quality: "fast", timeOfDay: "sunset", showFrameRate: true });
     expect(screen.getByRole("radio", { name: /Fastest/ }).getAttribute("aria-checked")).toBe("true");
 
     fireEvent.click(screen.getByRole("button", { name: "Back" }));
@@ -222,11 +222,27 @@ describe("settings", () => {
   });
 
   it("starts from what was saved before", async () => {
-    const store = settingsMemory({ quality: "sharp", timeOfDay: "morning", showFrameRate: false });
+    const store = settingsMemory({ ...DEFAULT_SETTINGS, quality: "sharp", timeOfDay: "morning", showFrameRate: false });
     render(<App link={createFakeLink()} loadSummaries={loadSummaries} profileStore={memoryStore()} settingsStore={store} Ride={SettingsRide} />);
     await settle();
     fireEvent.click(screen.getByRole("button", { name: "Start riding" }));
     expect(screen.getByTestId("ride-settings").textContent).toBe("sharp morning false");
+  });
+
+  it("lets the rider choose what of the bike is in view, and how loud the sound and the music are", async () => {
+    const store = settingsMemory();
+    render(<App link={createFakeLink()} loadSummaries={loadSummaries} profileStore={memoryStore()} settingsStore={store} />);
+    await settle();
+    fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+    expect(screen.getByRole("radio", { name: /Handlebars and hands/ }).getAttribute("aria-checked")).toBe("true");
+    fireEvent.click(screen.getByRole("radio", { name: /Handlebars only/ }));
+    expect(store.saved.at(-1)?.cockpit).toBe("bike");
+
+    const music = screen.getByRole("slider", { name: "Music" }) as HTMLInputElement;
+    expect(Number(music.value)).toBeCloseTo(DEFAULT_SETTINGS.volumes.music * 100, 0);
+    fireEvent.input(music, { target: { value: "20" } });
+    fireEvent.input(screen.getByRole("slider", { name: "Everything" }), { target: { value: "0" } });
+    expect(store.saved.at(-1)?.volumes).toEqual({ master: 0, music: 0.2, effects: DEFAULT_SETTINGS.volumes.effects });
   });
 
   it("keeps devices, the rider and the display one step apart", async () => {

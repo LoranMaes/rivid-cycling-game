@@ -1,4 +1,4 @@
-import { QUALITY, type Quality, type Settings } from "../settings/settings";
+import { COCKPITS, type CockpitView, QUALITY, type Quality, type Settings } from "../settings/settings";
 import { TIMES_OF_DAY, type TimeOfDay } from "../world/sun";
 
 export interface DisplayScreenProps {
@@ -7,11 +7,36 @@ export interface DisplayScreenProps {
   onChange: (settings: Settings) => void;
 }
 
-/** How the ride looks: picture quality, the time of day on the island, the frame-rate readout. */
+const VOLUMES: { key: keyof Settings["volumes"]; label: string }[] = [
+  { key: "master", label: "Everything" },
+  { key: "effects", label: "Wind, road and bike" },
+  { key: "music", label: "Music" },
+];
+
+/** How the ride looks and sounds: the view, picture quality, the time of day on the island, and the volume. */
 export function DisplayScreen({ settings, onChange }: DisplayScreenProps) {
   return (
     <div class="display">
       <h1>Display</h1>
+
+      <section class="choice-group">
+        <h2 id="view-heading">From the saddle</h2>
+        <div class="choices choices-four" role="radiogroup" aria-labelledby="view-heading">
+          {(Object.keys(COCKPITS) as CockpitView[]).map((cockpit) => (
+            <button
+              key={cockpit}
+              type="button"
+              role="radio"
+              class="choice"
+              aria-checked={settings.cockpit === cockpit}
+              onClick={() => onChange({ ...settings, cockpit })}
+            >
+              <b>{COCKPITS[cockpit].label}</b>
+              <span>{COCKPITS[cockpit].note}</span>
+            </button>
+          ))}
+        </div>
+      </section>
 
       <section class="choice-group">
         <h2 id="quality-heading">Picture quality</h2>
@@ -55,6 +80,30 @@ export function DisplayScreen({ settings, onChange }: DisplayScreenProps) {
             >
               <b>{TIMES_OF_DAY[time].label}</b>
             </button>
+          ))}
+        </div>
+      </section>
+
+      <section class="choice-group">
+        <h2>Sound</h2>
+        <p class="sheet-note">The wind, the road, the bike and the music are all made as you ride; nothing is recorded.</p>
+        <div class="volumes">
+          {VOLUMES.map(({ key, label }) => (
+            <label key={key} class="volume">
+              <span>{label}</span>
+              <input
+                type="range"
+                min={0}
+                max={100}
+                step={1}
+                aria-label={label}
+                value={Math.round(settings.volumes[key] * 100)}
+                onInput={(event) =>
+                  onChange({ ...settings, volumes: { ...settings.volumes, [key]: Number(event.currentTarget.value) / 100 } })
+                }
+              />
+              <output>{Math.round(settings.volumes[key] * 100)}</output>
+            </label>
           ))}
         </div>
       </section>

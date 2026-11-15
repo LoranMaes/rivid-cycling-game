@@ -202,6 +202,12 @@ button.settings-tab[aria-current="page"] { color: var(--paper); border-left-colo
 .display { gap: 34px; }
 .choices { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
 .choices-small { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.choices-four { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.volumes { display: grid; gap: 10px; max-width: 560px; }
+.volume { display: grid; grid-template-columns: 190px 1fr 3ch; align-items: center; gap: 16px; }
+.volume span { color: var(--paper-dim); }
+.volume input[type="range"] { width: 100%; accent-color: var(--sulphur); }
+.volume output { text-align: right; font-variant-numeric: tabular-nums; color: var(--paper-dim); }
 button.choice {
   display: grid; gap: 4px; align-content: start; text-align: left; padding: 16px 18px; border-radius: 12px;
   background: var(--deep-2); border: 1.5px solid var(--line);
