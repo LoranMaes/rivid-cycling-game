@@ -100,7 +100,50 @@ uniform sampler2D tBloom;
 uniform sampler2D tAdapt;
 uniform float uExposure, uKey, uMinExposure, uMaxExposure;
 uniform float uBloom, uVignette, uGrain, uAgx, uAspect, uTime;
+uniform vec2 uSunUv;      // where the sun is on screen, 0 to 1 (may lie outside)
+uniform float uSunAhead;  // 1 when the sun is in front of the camera
+uniform float uGlare;
 varying vec2 vUv;
+
+float brightness(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
+
+// How much of the sun is in view: the sun's disc is far brighter than anything else, so the
+// picture itself says whether a hill or a bank is in the way.
+float sunInView() {
+  if (uSunAhead < 0.5) return 0.0;
+  vec2 inside = step(vec2(0.0), uSunUv) * step(uSunUv, vec2(1.0));
+  if (inside.x * inside.y < 0.5) {
+    // Just off screen its glare still spills in, fading with distance from the edge.
+    vec2 out2 = max(max(-uSunUv, uSunUv - 1.0), 0.0);
+    return 1.0 - smoothstep(0.0, 0.22, length(out2));
+  }
+  float seen = 0.0;
+  for (int i = 0; i < 5; i++) {
+    vec2 offset = vec2(float(i == 1) - float(i == 2), float(i == 3) - float(i == 4)) * 0.004;
+    seen += smoothstep(4.0, 24.0, brightness(texture2D(tScene, uSunUv + offset).rgb));
+  }
+  return seen / 5.0;
+}
+
+// What a lens does with the sun in frame: a veil of light around it, a faint streak across,
+// and two small reflections on the line through the centre of the picture.
+vec3 sunGlare() {
+  float seen = sunInView();
+  if (seen <= 0.001) return vec3(0.0);
+  vec2 d = (vUv - uSunUv) * vec2(uAspect, 1.0);
+  float r = length(d);
+  float veil = 0.55 / (1.0 + r * r * 26.0) + 0.9 * exp(-r * 11.0);
+  float streak = exp(-abs(d.y) * 70.0) * exp(-abs(d.x) * 1.8) * 0.35;
+  vec3 glare = vec3(1.0, 0.86, 0.66) * (veil + streak);
+  vec2 axis = vec2(0.5) - uSunUv;
+  for (int i = 0; i < 2; i++) {
+    float along = i == 0 ? 1.45 : 1.9;
+    float size = i == 0 ? 0.045 : 0.09;
+    vec2 g = (vUv - (uSunUv + axis * along)) * vec2(uAspect, 1.0);
+    glare += (i == 0 ? vec3(0.5, 0.75, 1.0) : vec3(1.0, 0.7, 0.45)) * 0.05 * smoothstep(size, size * 0.55, length(g));
+  }
+  return glare * seen * uGlare;
+}
 
 float hash12(vec2 p) {
   vec3 q = fract(vec3(p.xyx) * 0.1031);
@@ -115,6 +158,8 @@ void main() {
   // A bright scene closes the eye down, a dark one opens it, within limits.
   float seen = texture2D(tAdapt, vec2(0.5)).r;
   colour *= uExposure * clamp(pow(uKey / max(seen, 1e-4), 0.85), uMinExposure, uMaxExposure);
+
+  colour += sunGlare();
 
   vec2 fromCentre = (vUv - 0.5) * vec2(uAspect, 1.0);
   colour *= 1.0 - uVignette * smoothstep(0.15, 1.05, dot(fromCentre, fromCentre) * 2.2);
@@ -154,6 +199,8 @@ export interface FinishSettings {
   grain: number;
   /** Share of AgX in the tone mapping; the rest is ACES. */
   agx: number;
+  /** Strength of the glare around the sun when it is in or near the frame. */
+  glare: number;
 }
 
 export const DEFAULT_FINISH: FinishSettings = {
@@ -166,12 +213,16 @@ export const DEFAULT_FINISH: FinishSettings = {
   vignette: 0.24,
   grain: 0.018,
   agx: 0.25,
+  glare: 0.42,
 };
 
 export interface Finish {
   readonly settings: FinishSettings;
-  /** Draws the scene and finishes the picture onto the screen. */
-  render(scene: THREE.Scene, camera: THREE.Camera, dtS: number, timeS: number): void;
+  /**
+   * Draws the scene and finishes the picture onto the screen.
+   * @param sunDirection unit vector towards the sun, for the glare around it
+   */
+  render(scene: THREE.Scene, camera: THREE.Camera, dtS: number, timeS: number, sunDirection: THREE.Vector3): void;
   /** Sizes in device pixels. */
   setSize(width: number, height: number): void;
   dispose(): void;
@@ -212,9 +263,13 @@ export function createFinish(renderer: THREE.WebGLRenderer, settings: FinishSett
     uAgx: { value: 0 },
     uAspect: { value: 1 },
     uTime: { value: 0 },
+    uSunUv: { value: new THREE.Vector2(0.5, 0.5) },
+    uSunAhead: { value: 0 },
+    uGlare: { value: 0 },
     toneMappingExposure: { value: 1 },
   });
   const quad = new FullScreenQuad(downMaterial);
+  const sunFrom = new THREE.Vector3();
 
   const pass = (use: THREE.ShaderMaterial, target: THREE.WebGLRenderTarget | null): void => {
     quad.material = use;
@@ -225,7 +280,7 @@ export function createFinish(renderer: THREE.WebGLRenderer, settings: FinishSett
 
   return {
     settings,
-    render(scene, camera, dtS, timeS) {
+    render(scene, camera, dtS, timeS, sunDirection) {
       // The picture is tone mapped here, once, not by the renderer.
       renderer.toneMapping = THREE.NoToneMapping;
       renderer.setRenderTarget(sceneTarget);
@@ -270,6 +325,12 @@ export function createFinish(renderer: THREE.WebGLRenderer, settings: FinishSett
       u.uAgx!.value = settings.agx;
       u.uAspect!.value = sceneTarget.width / sceneTarget.height;
       u.uTime!.value = timeS;
+      // Where the sun falls on screen. It is so far away that only its direction matters.
+      const towards = sunDirection.clone().transformDirection(camera.matrixWorldInverse);
+      const projected = sunDirection.clone().multiplyScalar(1e5).add(sunFrom.setFromMatrixPosition(camera.matrixWorld)).project(camera);
+      u.uSunUv!.value.set(projected.x * 0.5 + 0.5, projected.y * 0.5 + 0.5);
+      u.uSunAhead!.value = towards.z < 0 ? 1 : 0;
+      u.uGlare!.value = settings.glare;
       pass(gradeMaterial, null);
     },
     setSize(width, height) {

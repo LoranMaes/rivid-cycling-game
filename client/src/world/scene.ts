@@ -332,7 +332,7 @@ export function createWorldView(canvas: HTMLCanvasElement, data: WorldData, look
       shared.uHaze.value.set(look.hazeDensity, 1 / look.hazeScaleHeightM, 1);
       camera.updateMatrixWorld();
       renderShadows();
-      finish.render(scene, camera, lastTimeS === null ? 0 : timeS - lastTimeS, timeS);
+      finish.render(scene, camera, lastTimeS === null ? 0 : timeS - lastTimeS, timeS, sunDir);
       lastTimeS = timeS;
     },
     resize(width, height, pixelRatio) {
