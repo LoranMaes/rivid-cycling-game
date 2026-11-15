@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { elevationProfile, routeOutline } from "../ride/profile";
 import { createRoute } from "../ride/route";
 import type { HistoryPoint } from "../ride/stats";
-import { formatDuration, PROFILE_WIDTH, RideHud, type RideHudProps } from "./RideHud";
+import { formatDuration, gradeColour, PROFILE_WIDTH, RideHud, type RideHudProps } from "./RideHud";
 
 afterEach(cleanup);
 
@@ -29,6 +29,8 @@ function props(change: Partial<RideHudProps> = {}): RideHudProps {
     elevationM: 412.5,
     elapsedS: 754,
     routeLengthM: route.length,
+    routeName: "Rim road",
+    riderKg: 75,
     stats: { riddenM: 1250, climbedM: 62.4, averagePowerW: 205.6, history: history(60) },
     profile: elevationProfile(route, 101),
     outline: routeOutline(route, 101),
@@ -56,6 +58,7 @@ describe("RideHud", () => {
     expect(text("hud-cadence")).toBe("88rpm");
     expect(text("hud-heart-rate")).toBe("143bpm");
     expect(text("hud-grade")).toBe("6.4%");
+    expect(text("hud-wkg")).toBe("2.8W/kg");
   });
 
   it("shows a dash for a reading that is missing", () => {
@@ -63,15 +66,17 @@ describe("RideHud", () => {
     expect(text("hud-power")).toBe("–W");
     expect(text("hud-heart-rate")).toBe("–bpm");
     expect(text("hud-cadence")).toBe("–rpm");
+    expect(text("hud-wkg")).toBe("–W/kg");
   });
 
   it("shows the totals of the ride", () => {
     render(<RideHud {...props()} />);
     expect(text("hud-time")).toBe("12:34");
-    expect(text("hud-ridden")).toBe("1.25 km");
-    expect(text("hud-climbed")).toBe("62 m");
-    expect(text("hud-average-power")).toBe("206 W");
+    expect(text("hud-ridden")).toBe("1.25km");
+    expect(text("hud-climbed")).toBe("62m");
+    expect(text("hud-average-power")).toBe("206W");
     expect(text("hud-elevation")).toBe("413 m");
+    expect(text("hud-route")).toBe("Rim road");
   });
 
   it("puts the rider on the elevation profile at their distance", () => {
@@ -82,12 +87,19 @@ describe("RideHud", () => {
     expect(Number(screen.getByTestId("profile-marker").getAttribute("x1"))).toBeCloseTo(PROFILE_WIDTH, 3);
   });
 
-  it("says which way the rider is heading on the stretch", () => {
-    render(<RideHud {...props({ direction: 1 })} />);
-    expect(text("hud-direction")).toBe("Climbing");
+  it("says how far it is to the top, or to the bottom on the way back", () => {
+    render(<RideHud {...props({ direction: 1, distanceM: 250 })} />);
+    expect(text("hud-remaining")).toBe("0.75 km to the top");
     cleanup();
-    render(<RideHud {...props({ direction: -1 })} />);
-    expect(text("hud-direction")).toBe("Descending");
+    render(<RideHud {...props({ direction: -1, distanceM: 250 })} />);
+    expect(text("hud-remaining")).toBe("0.25 km to the bottom");
+  });
+
+  it("colours the profile by how steep each part is", () => {
+    render(<RideHud {...props()} />);
+    const segments = screen.getAllByTestId("profile-segment");
+    expect(segments).toHaveLength(100);
+    expect(segments[40]?.getAttribute("fill")).toBe(gradeColour(5));
   });
 
   it("puts the rider on the map", () => {
@@ -105,7 +117,7 @@ describe("RideHud", () => {
     cleanup();
     render(<RideHud {...props({ stats: { riddenM: 0, climbedM: 0, averagePowerW: null, history: history(1) } })} />);
     expect(screen.queryByTestId("power-line")).toBeNull();
-    expect(text("hud-average-power")).toBe("– W");
+    expect(text("hud-average-power")).toBe("–W");
   });
 
   it("breaks the line where readings are missing instead of drawing through the gap", () => {
@@ -113,5 +125,17 @@ describe("RideHud", () => {
     render(<RideHud {...props({ stats: { riddenM: 0, climbedM: 0, averagePowerW: 100, history: gappy } })} />);
     const d = screen.getByTestId("power-line").getAttribute("d") ?? "";
     expect(d.split("M").length - 1).toBe(2);
+  });
+});
+
+describe("gradeColour", () => {
+  it("gives descents, flats and each step of steepness their own colour", () => {
+    const colours = [-4, 0, 3, 5, 7, 10].map(gradeColour);
+    expect(new Set(colours).size).toBe(colours.length);
+  });
+
+  it("holds the last colour beyond the scale", () => {
+    expect(gradeColour(25)).toBe(gradeColour(10));
+    expect(gradeColour(-20)).toBe(gradeColour(-4));
   });
 });

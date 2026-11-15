@@ -1,6 +1,7 @@
-# Cycling Game
+# Caldera
 
-An indoor cycling game: ride a photorealistic world on a smart trainer. Working title.
+An indoor cycling game: ride a photorealistic world on a smart trainer. "Caldera" is a working name;
+it lives in `client/src/brand/brand.ts`.
 
 This repository holds the trainer side (a bridge that talks to the trainer and sensors over
 Bluetooth) and a web client with a Devices screen, a developer overlay, and the first stretch of

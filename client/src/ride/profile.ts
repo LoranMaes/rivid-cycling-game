@@ -3,7 +3,7 @@
 import type { Route } from "./route";
 
 export interface ElevationProfile {
-  points: { distanceM: number; elevationM: number }[];
+  points: { distanceM: number; elevationM: number; gradePct: number }[];
   minM: number;
   maxM: number;
 }
@@ -12,7 +12,8 @@ export interface ElevationProfile {
 export function elevationProfile(route: Route, count: number): ElevationProfile {
   const points = Array.from({ length: count }, (_, i) => {
     const distanceM = (i / (count - 1)) * route.length;
-    return { distanceM, elevationM: route.at(distanceM).y };
+    const point = route.at(distanceM);
+    return { distanceM, elevationM: point.y, gradePct: point.gradePct };
   });
   const heights = points.map((point) => point.elevationM);
   return { points, minM: Math.min(...heights), maxM: Math.max(...heights) };
@@ -48,4 +49,28 @@ export function routeOutline(route: Route, count: number): OutlinePoint[] {
     y: (point.south - minSouth) / span + padSouth,
     distanceM: point.distanceM,
   }));
+}
+
+export interface RouteSummary {
+  name: string;
+  lengthM: number;
+  /** Metres gained from the lowest point to the highest. */
+  climbM: number;
+  averageGradePct: number;
+  maxGradePct: number;
+  profile: ElevationProfile;
+}
+
+/** What a rider wants to know about a route before starting. */
+export function summariseRoute(route: Route, name: string): RouteSummary {
+  const profile = elevationProfile(route, 160);
+  const climbM = profile.maxM - profile.minM;
+  return {
+    name,
+    lengthM: route.length,
+    climbM,
+    averageGradePct: route.length > 0 ? (climbM / route.length) * 100 : 0,
+    maxGradePct: Math.max(...profile.points.map((point) => point.gradePct)),
+    profile,
+  };
 }

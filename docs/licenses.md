@@ -18,6 +18,9 @@ Every texture, model, sky, sound and dataset gets a row here before it is commit
 | Ground, ash: `moon_01` (2k) | https://polyhaven.com/a/moon_01 | CC0 | No |
 | Ground, cinder: `gravelly_sand` (2k) | https://polyhaven.com/a/gravelly_sand | CC0 | No |
 | Road: `asphalt_02` (2k) | https://polyhaven.com/a/asphalt_02 | CC0 | No |
+| Start-screen picture: `client/public/brand/hero.jpg` | Generated on 2026-11-15 with Google Gemini (gemini-3-pro-image) from our own prompt | Google's terms give the user the rights to generated output; AI-generated images may not be protectable by copyright. Check the terms in force before release. | No |
+| Typeface: Archivo (variable) | https://fonts.google.com/specimen/Archivo, via `@fontsource-variable/archivo` | SIL Open Font License 1.1: free to use and bundle in a commercial product | No; the licence text ships with the package |
+| Logo and mark | Drawn for this project (`client/src/brand/Logo.tsx`, `client/public/favicon.svg`) | Ours | No |
 
 The Copernicus attribution is also written into `client/public/world/world.json` by the build tool. It must
 be shown in the game's credits before release.

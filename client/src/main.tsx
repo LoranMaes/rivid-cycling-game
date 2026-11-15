@@ -1,6 +1,7 @@
 import { render } from "preact";
 import { createWsTrainerLink } from "./trainer/wsLink";
 import { App } from "./ui/App";
+import "@fontsource-variable/archivo/wdth.css";
 import "./ui/styles.css";
 
 // The bridge listens on this machine only. Override the address with ?bridge=ws://host:port.
@@ -15,5 +16,6 @@ if (new URLSearchParams(location.search).has("world")) {
   void import("./world/viewer").then(({ startViewer }) => startViewer(root));
 } else {
   const params = new URLSearchParams(location.search);
-  render(<App link={link} startRiding={params.has("ride")} startAtM={Number(params.get("s")) || 0} />, root);
+  const start = params.has("ride") ? "ride" : params.has("devices") ? "devices" : "home";
+  render(<App link={link} start={start} startAtM={Number(params.get("s")) || 0} />, root);
 }

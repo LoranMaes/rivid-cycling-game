@@ -102,55 +102,55 @@ try {
     await sleep(seconds * 1000);
   };
 
-  // 1. Starting up: nothing connected yet.
+  // 1. Starting up: the start screen, nothing connected yet.
   await open();
-  await until(`!!${button("Scan for devices")}`);
-  await sleep(400);
+  await until(`!!${button("Start riding")}`);
+  await sleep(1200);
   await shot("01-start");
 
-  // 2. Simulator mode: a trainer and a heart-rate strap connect by themselves.
-  await run(`document.querySelector('input[aria-label="Simulator mode"]').click()`);
+  // 2. Setting up devices. Simulator mode stands in for the trainer and the strap.
+  await run(`${button("Set up devices")}.click()`);
+  await until(`!!${button("Scan for devices")}`);
+  await shot("02-devices-empty");
+  // Works whether or not an earlier run left the bridge in simulator mode.
+  await run(`(() => { const s = document.querySelector('input[aria-label="Simulator mode"]'); if (!s.checked) s.click(); })()`);
   await until(`document.querySelectorAll(".device-connected").length >= 2`);
-  await sleep(400);
-  await shot("02-devices-connected");
-
-  // 3. Adding a power meter: it takes over power and cadence from the trainer.
-  await run(`${button("Connect")}.click()`);
+  await run(`${button("Connect")}?.click()`);
   await until(`document.querySelectorAll(".device-connected").length >= 3`);
   await sleep(1500);
-  await shot("03-power-meter-added");
+  await shot("03-devices-connected");
 
-  // 4. The developer overlay: raw values, trainer control, physics check.
+  // 3. The developer overlay: raw values, trainer control, physics check.
   await run(key("Backquote"));
   await run(slide("Simulator power", 210));
   await sleep(2500);
   await shot("04-developer-overlay");
   await run(key("Backquote"));
 
-  // 5. Pressing Ride: the world loads.
-  await run(`${button("Ride")}.click()`);
-  await sleep(120);
-  await shot("05-loading");
+  // 4. Back on the start screen, now with the devices ready.
+  await run(`${button("Back")}.click()`);
+  await until(`!!${button("Start riding")}`);
+  await sleep(500);
+  await shot("05-ready-to-ride");
+
+  // 5. Starting the ride: the world loads.
+  await run(`${button("Start riding")}.click()`);
+  await sleep(250);
+  await shot("06-loading");
   await until("window.worldReady === true");
   await sleep(7000);
-  await shot("06-riding-the-first-metres");
+  await shot("07-riding-the-first-metres");
 
   // 6. Along the stretch.
-  await ride(300, 9);
-  await shot("07-lower-leg");
-  await ride(498, 6);
-  await shot("08-hairpin");
-  await ride(760, 9);
-  await shot("09-upper-leg");
+  await ride(300, 12);
+  await shot("08-lower-leg");
+  await ride(498, 7);
+  await shot("09-hairpin");
+  await ride(760, 12);
+  await shot("10-upper-leg");
   // Starting near the top: the rider reaches the end, turns round and descends.
-  await ride(1010, 22);
-  await shot("10-descending");
-
-  // 7. The developer overlay during a ride.
-  await ride(180, 6);
-  await run(key("Backquote"));
-  await sleep(800);
-  await shot("11-riding-with-overlay");
+  await ride(1010, 24);
+  await shot("11-descending");
 
   cdp.close();
 } finally {

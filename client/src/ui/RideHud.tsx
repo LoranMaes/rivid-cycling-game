@@ -2,10 +2,10 @@ import type { ElevationProfile, OutlinePoint } from "../ride/profile";
 import { HISTORY_SECONDS, type HistoryPoint, type RideStatsSnapshot } from "../ride/stats";
 
 export const PROFILE_WIDTH = 520;
-const PROFILE_HEIGHT = 64;
-const GRAPH_HEIGHT = 46;
+const PROFILE_HEIGHT = 74;
+const GRAPH_HEIGHT = 40;
 const MAP_SIZE = 132;
-const MAP_PADDING = 12;
+const MAP_PADDING = 14;
 /** The power graph's scale never shrinks below this, so an easy spin does not look like a sprint. */
 const MIN_POWER_SCALE_W = 300;
 const HEART_RATE_RANGE: [low: number, high: number] = [60, 200];
@@ -23,6 +23,9 @@ export interface RideHudProps {
   elevationM: number;
   elapsedS: number;
   routeLengthM: number;
+  routeName: string;
+  /** The rider's own weight, for watts per kilogram. */
+  riderKg: number;
   stats: RideStatsSnapshot;
   profile: ElevationProfile;
   outline: OutlinePoint[];
@@ -38,6 +41,30 @@ export function formatDuration(seconds: number): string {
 }
 
 const show = (value: number | null, digits = 0): string => (value === null ? "–" : value.toFixed(digits));
+
+/** Steepness as colour: sea green going down, pale on the flat, then yellow through to red. */
+const GRADE_COLOURS: [belowPct: number, colour: string][] = [
+  [-1, "#86bdb4"],
+  [2, "#d9d2c3"],
+  [4, "#e8c547"],
+  [6, "#e59a3c"],
+  [8, "#d9692f"],
+  [Number.POSITIVE_INFINITY, "#c2402f"],
+];
+
+export function gradeColour(gradePct: number): string {
+  return (GRADE_COLOURS.find(([below]) => gradePct < below) ?? GRADE_COLOURS[GRADE_COLOURS.length - 1])?.[1] ?? "#d9d2c3";
+}
+
+/** A reading: the number large, its unit small beside it. */
+function Reading({ id, value, unit, class: className }: { id: string; value: string; unit: string; class?: string }) {
+  return (
+    <div class={`reading ${className ?? ""}`} data-testid={id}>
+      <b>{value}</b>
+      <span>{unit}</span>
+    </div>
+  );
+}
 
 /**
  * An SVG path through the history. Readings that are missing break the line, so a sensor that
@@ -58,8 +85,8 @@ function historyPath(
       drawing = false;
       return;
     }
-    // The newest point sits at the right edge; the window is always the full history length wide.
-    const x = PROFILE_WIDTH - (history.length - 1 - index) * (PROFILE_WIDTH / (HISTORY_SECONDS - 1));
+    // The line grows from the left; once the window is full, the newest point stays at the right edge.
+    const x = index * (PROFILE_WIDTH / (HISTORY_SECONDS - 1));
     const share = Math.min(Math.max((reading - low) / (high - low), 0), 1);
     const y = GRAPH_HEIGHT - share * (GRAPH_HEIGHT - 4) - 2;
     path += `${drawing ? "L" : "M"}${x.toFixed(1)} ${y.toFixed(1)}`;
@@ -68,12 +95,12 @@ function historyPath(
   return path || null;
 }
 
-function Graph({ history }: { history: HistoryPoint[] }) {
+function Trace({ history }: { history: HistoryPoint[] }) {
   const peak = Math.max(MIN_POWER_SCALE_W, ...history.map((point) => point.powerW ?? 0)) * 1.1;
   const power = historyPath(history, (point) => point.powerW, 0, peak);
   const heartRate = historyPath(history, (point) => point.heartRateBpm, ...HEART_RATE_RANGE);
   return (
-    <svg class="hud-graph" viewBox={`0 0 ${PROFILE_WIDTH} ${GRAPH_HEIGHT}`} role="img" aria-label="Power and heart rate, last three minutes">
+    <svg viewBox={`0 0 ${PROFILE_WIDTH} ${GRAPH_HEIGHT}`} preserveAspectRatio="none" role="img" aria-label="Power and heart rate over the last three minutes">
       {heartRate && <path data-testid="heart-rate-line" d={heartRate} class="line-heart-rate" />}
       {power && <path data-testid="power-line" d={power} class="line-power" />}
     </svg>
@@ -83,15 +110,26 @@ function Graph({ history }: { history: HistoryPoint[] }) {
 function Profile({ profile, distanceM, routeLengthM }: Pick<RideHudProps, "profile" | "distanceM" | "routeLengthM">) {
   const range = Math.max(profile.maxM - profile.minM, 1);
   const x = (d: number): number => (d / routeLengthM) * PROFILE_WIDTH;
-  const y = (elevation: number): number => PROFILE_HEIGHT - 4 - ((elevation - profile.minM) / range) * (PROFILE_HEIGHT - 12);
-  const line = profile.points.map((point) => `${x(point.distanceM).toFixed(1)},${y(point.elevationM).toFixed(1)}`);
-  const area = `0,${PROFILE_HEIGHT} ${line.join(" ")} ${PROFILE_WIDTH},${PROFILE_HEIGHT}`;
+  const y = (elevation: number): number => PROFILE_HEIGHT - 6 - ((elevation - profile.minM) / range) * (PROFILE_HEIGHT - 16);
+  const points = profile.points;
   const riderX = x(Math.min(Math.max(distanceM, 0), routeLengthM));
   return (
-    <svg class="hud-profile" viewBox={`0 0 ${PROFILE_WIDTH} ${PROFILE_HEIGHT}`} role="img" aria-label="Elevation profile of the route">
-      <polygon points={area} class="profile-area" />
-      <polyline points={line.join(" ")} class="profile-line" />
-      <line data-testid="profile-marker" x1={riderX} x2={riderX} y1={2} y2={PROFILE_HEIGHT} class="profile-marker" />
+    <svg class="profile" viewBox={`0 0 ${PROFILE_WIDTH} ${PROFILE_HEIGHT}`} preserveAspectRatio="none" role="img" aria-label="Elevation profile of the route, coloured by steepness">
+      {points.slice(0, -1).map((point, i) => {
+        const next = points[i + 1] ?? point;
+        // A hair of overlap hides the seams between neighbours.
+        const x0 = x(point.distanceM).toFixed(1);
+        const x1 = (x(next.distanceM) + 0.4).toFixed(1);
+        return (
+          <polygon
+            key={point.distanceM}
+            data-testid="profile-segment"
+            fill={gradeColour(point.gradePct)}
+            points={`${x0},${y(point.elevationM).toFixed(1)} ${x1},${y(next.elevationM).toFixed(1)} ${x1},${PROFILE_HEIGHT} ${x0},${PROFILE_HEIGHT}`}
+          />
+        );
+      })}
+      <line data-testid="profile-marker" x1={riderX} x2={riderX} y1={0} y2={PROFILE_HEIGHT} class="profile-marker" />
     </svg>
   );
 }
@@ -103,87 +141,77 @@ function RouteMap({ outline, distanceM, routeLengthM }: Pick<RideHudProps, "outl
   const rider = outline[index];
   const [cx, cy] = rider ? place(rider) : [0, 0];
   return (
-    <svg class="hud-map" viewBox={`0 0 ${MAP_SIZE} ${MAP_SIZE}`} role="img" aria-label="Map of the route, north up">
+    <svg class="map" viewBox={`0 0 ${MAP_SIZE} ${MAP_SIZE}`} role="img" aria-label="Map of the route, north up">
       <polyline points={outline.map((point) => place(point).map((v) => v.toFixed(1)).join(",")).join(" ")} class="map-route" />
       {/* Positions are reported relative to the drawing area, which is what the test checks against. */}
-      <circle data-testid="map-rider" data-size={inner} cx={cx - MAP_PADDING} cy={cy - MAP_PADDING} r={4.5} class="map-rider" transform={`translate(${MAP_PADDING} ${MAP_PADDING})`} />
-      <text x={MAP_SIZE - 8} y={14} class="map-north">
-        N
-      </text>
+      <circle data-testid="map-rider" data-size={inner} cx={cx - MAP_PADDING} cy={cy - MAP_PADDING} r={5.5} class="map-rider" transform={`translate(${MAP_PADDING} ${MAP_PADDING})`} />
     </svg>
   );
 }
 
-/** Everything shown over the world during a ride. Small and quiet: the world stays the picture. */
+/**
+ * Everything shown over the world during a ride.
+ *
+ * Sized to be read from the saddle, a couple of metres from a laptop: the number you pace by is
+ * the largest thing on screen, and everything scales with the height of the window.
+ */
 export function RideHud(props: RideHudProps) {
   const { stats } = props;
+  const remainingM = props.direction === 1 ? props.routeLengthM - props.distanceM : props.distanceM;
+  const wattsPerKg = props.powerW === null ? null : props.powerW / props.riderKg;
   return (
     <div class="hud">
-      <div class="hud-top-left">
+      <section class="panel hud-effort" aria-label="Effort">
+        <Reading id="hud-power" class="power" value={show(props.powerW)} unit="W" />
+        <div class="hud-effort-row">
+          <Reading id="hud-cadence" value={show(props.cadenceRpm)} unit="rpm" />
+          <Reading id="hud-heart-rate" class="heart-rate" value={show(props.heartRateBpm)} unit="bpm" />
+          <Reading id="hud-wkg" value={show(wattsPerKg, 1)} unit="W/kg" />
+        </div>
+        <p class="hud-average">
+          <span data-testid="hud-average-power">
+            <b>{show(stats.averagePowerW)}</b>
+            <span>W</span>
+          </span>{" "}
+          on average
+        </p>
+      </section>
+
+      <section class="hud-centre" aria-label="Ride">
+        <div class="panel hud-bar">
+          <Reading id="hud-speed" value={props.speedKph.toFixed(1)} unit="km/h" />
+          <Reading id="hud-ridden" value={(stats.riddenM / 1000).toFixed(2)} unit="km" />
+          <Reading id="hud-climbed" value={stats.climbedM.toFixed(0)} unit="m" />
+          <div class="reading" data-testid="hud-time">
+            <b>{formatDuration(props.elapsedS)}</b>
+          </div>
+        </div>
+        <div class="panel hud-route">
+          <Profile profile={props.profile} distanceM={props.distanceM} routeLengthM={props.routeLengthM} />
+          <p class="hud-route-line">
+            <b data-testid="hud-route">{props.routeName}</b>
+            <span data-testid="hud-elevation">{props.elevationM.toFixed(0)} m</span>
+            <span data-testid="hud-remaining">
+              {(remainingM / 1000).toFixed(2)} km to the {props.direction === 1 ? "top" : "bottom"}
+            </span>
+          </p>
+        </div>
+      </section>
+
+      <section class="panel hud-where" aria-label="Position">
         <RouteMap outline={props.outline} distanceM={props.distanceM} routeLengthM={props.routeLengthM} />
-      </div>
-
-      <dl class="hud-totals">
-        <div>
-          <dt>Time</dt>
-          <dd data-testid="hud-time">{formatDuration(props.elapsedS)}</dd>
-        </div>
-        <div>
-          <dt>Distance</dt>
-          <dd data-testid="hud-ridden">{(stats.riddenM / 1000).toFixed(2)} km</dd>
-        </div>
-        <div>
-          <dt>Climbed</dt>
-          <dd data-testid="hud-climbed">{stats.climbedM.toFixed(0)} m</dd>
-        </div>
-        <div>
-          <dt>Average</dt>
-          <dd data-testid="hud-average-power">{show(stats.averagePowerW)} W</dd>
-        </div>
-      </dl>
-
-      <div class="hud-live">
-        <div class="hud-reading hud-speed" data-testid="hud-speed">
-          <b>{props.speedKph.toFixed(1)}</b>
-          <span>km/h</span>
-        </div>
-        <div class="hud-reading hud-power" data-testid="hud-power">
-          <b>{show(props.powerW)}</b>
-          <span>W</span>
-        </div>
-        <div class="hud-reading" data-testid="hud-cadence">
-          <b>{show(props.cadenceRpm)}</b>
-          <span>rpm</span>
-        </div>
-        <div class="hud-reading hud-heart-rate" data-testid="hud-heart-rate">
-          <b>{show(props.heartRateBpm)}</b>
-          <span>bpm</span>
-        </div>
-        <div class="hud-reading" data-testid="hud-grade">
+        <div class="reading grade" data-testid="hud-grade" style={{ color: gradeColour(props.gradePct) }}>
           <b>{props.gradePct.toFixed(1)}</b>
           <span>%</span>
         </div>
-      </div>
+      </section>
 
-      <div class="hud-charts">
-        <div class="hud-chart-labels">
-          <span class="label-power">Power</span>
-          <span class="label-heart-rate">Heart rate</span>
-          <span class="hud-dim">last 3 min</span>
-        </div>
-        <Graph history={stats.history} />
-        <div class="hud-chart-labels">
-          <span data-testid="hud-direction">{props.direction === 1 ? "Climbing" : "Descending"}</span>
-          <span data-testid="hud-elevation">{props.elevationM.toFixed(0)} m</span>
-          <span class="hud-dim">
-            {props.distanceM.toFixed(0)} of {props.routeLengthM.toFixed(0)} m
-          </span>
-        </div>
-        <Profile profile={props.profile} distanceM={props.distanceM} routeLengthM={props.routeLengthM} />
+      <div class="hud-trace">
+        <Trace history={stats.history} />
       </div>
 
       <p class="hud-hint">
-        Esc to leave · {props.frameMs.toFixed(1)} ms ({(1000 / props.frameMs).toFixed(0)} fps)
+        Esc to leave. {props.frameMs.toFixed(1)} ms a frame, {(1000 / props.frameMs).toFixed(0)} a second.
       </p>
     </div>
   );

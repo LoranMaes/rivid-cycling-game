@@ -10,7 +10,7 @@ afterEach(() => {
 });
 
 function openOverlay(link: FakeLink): void {
-  render(<App link={link} />);
+  render(<App start="devices" link={link} />);
   fireEvent.keyDown(window, { code: "Backquote" });
 }
 
@@ -18,7 +18,7 @@ const slider = (name: string): HTMLInputElement => screen.getByRole("slider", { 
 
 describe("Developer overlay", () => {
   it("is hidden until the backquote key is pressed, and hides again", () => {
-    render(<App link={createFakeLink()} />);
+    render(<App start="devices" link={createFakeLink()} />);
     expect(screen.queryByText("Developer overlay")).toBeNull();
     fireEvent.keyDown(window, { code: "Backquote" });
     expect(screen.getByText("Developer overlay")).toBeTruthy();

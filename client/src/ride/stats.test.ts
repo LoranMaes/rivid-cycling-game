@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { elevationProfile, routeOutline } from "./profile";
+import { elevationProfile, routeOutline, summariseRoute } from "./profile";
 import { createRoute } from "./route";
 import { createRideStats, HISTORY_SECONDS } from "./stats";
 
@@ -70,7 +70,8 @@ describe("elevationProfile", () => {
   it("samples the route's height from start to end", () => {
     const profile = elevationProfile(climb(), 11);
     expect(profile.points).toHaveLength(11);
-    expect(profile.points[0]).toEqual({ distanceM: 0, elevationM: 400 });
+    expect(profile.points[0]).toMatchObject({ distanceM: 0, elevationM: 400 });
+    expect(profile.points[5]?.gradePct).toBeCloseTo(5, 2);
     expect(profile.points[10]?.distanceM).toBe(1000);
     expect(profile.points[10]?.elevationM).toBeCloseTo(450, 3);
     expect(profile.minM).toBe(400);
@@ -92,5 +93,17 @@ describe("routeOutline", () => {
     const route = climb();
     const outline = routeOutline(route, 5);
     expect(outline[2]?.distanceM).toBe(500);
+  });
+});
+
+describe("summariseRoute", () => {
+  it("gives the facts a rider wants before starting", () => {
+    const summary = summariseRoute(climb(), "Rim road");
+    expect(summary.name).toBe("Rim road");
+    expect(summary.lengthM).toBe(1000);
+    expect(summary.climbM).toBeCloseTo(50, 2);
+    expect(summary.averageGradePct).toBeCloseTo(5, 2);
+    expect(summary.maxGradePct).toBeCloseTo(5, 1);
+    expect(summary.profile.points.length).toBeGreaterThan(50);
   });
 });

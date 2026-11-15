@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from "preact/hooks";
+import { FIRST_ROUTE_NAME } from "../brand/brand";
+import { Logo } from "../brand/Logo";
 import { cameraPose } from "../ride/camera";
 import { createGradeSender } from "../ride/gradeSender";
 import { elevationProfile, routeOutline } from "../ride/profile";
@@ -12,8 +14,9 @@ import { loadWorld } from "../world/loadWorld";
 import { createWorldView, type WorldView } from "../world/scene";
 import "../world/viewer"; // for the window.worldReady declaration
 
-/** Rider plus bike, until the profile screen exists. */
-const DEFAULT_TOTAL_MASS_KG = 83;
+/** Rider and bike, until the profile screen exists. */
+const DEFAULT_RIDER_KG = 75;
+const DEFAULT_TOTAL_MASS_KG = DEFAULT_RIDER_KG + 8;
 /** Render at most this many pixels per CSS pixel; full Retina resolution costs more than it shows. */
 const MAX_PIXEL_RATIO = 1.25;
 const HUD_INTERVAL_MS = 120;
@@ -28,7 +31,9 @@ export interface RideViewProps {
 /** The world, ridden from the trainer's power. Escape leaves. */
 export function RideView({ link, onExit, startAtM = 0 }: RideViewProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const [message, setMessage] = useState<string | null>("Loading the world…");
+  const [message, setMessage] = useState<string | null>(null);
+  /** Share of the world loaded, 0 to 1; `null` once the ride is running. */
+  const [loaded, setLoaded] = useState<number | null>(0);
   const [hud, setHud] = useState<RideHudProps | null>(null);
 
   useEffect(() => {
@@ -48,7 +53,7 @@ export function RideView({ link, onExit, startAtM = 0 }: RideViewProps) {
     void (async () => {
       let data;
       try {
-        data = await loadWorld((done, total) => setMessage(`Loading the world… ${done} of ${total}`));
+        data = await loadWorld((done, total) => setLoaded(done / total));
       } catch (error) {
         setMessage(error instanceof Error ? error.message : String(error));
         return;
@@ -115,6 +120,8 @@ export function RideView({ link, onExit, startAtM = 0 }: RideViewProps) {
             elevationM: here.y,
             elapsedS: ride.state.elapsedS,
             routeLengthM: route.length,
+            routeName: FIRST_ROUTE_NAME,
+            riderKg: DEFAULT_RIDER_KG,
             stats: stats.snapshot(),
             profile,
             outline,
@@ -123,7 +130,7 @@ export function RideView({ link, onExit, startAtM = 0 }: RideViewProps) {
         }
         frameRequest = requestAnimationFrame(frame);
       };
-      setMessage(null);
+      setLoaded(null);
       frameRequest = requestAnimationFrame(frame);
     })();
 
@@ -138,8 +145,24 @@ export function RideView({ link, onExit, startAtM = 0 }: RideViewProps) {
   return (
     <div class="ride">
       <canvas ref={canvasRef} class="ride-canvas" />
-      {message && <p class="ride-message">{message}</p>}
-      {hud && !message && <RideHud {...hud} />}
+      {(loaded !== null || message) && (
+        <div class="loading">
+          <Logo size={56} />
+          {message ? (
+            <p class="loading-problem" role="alert">
+              {message}
+            </p>
+          ) : (
+            <>
+              <p>Building {FIRST_ROUTE_NAME}</p>
+              <div class="loading-bar" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round((loaded ?? 0) * 100)}>
+                <i style={{ width: `${Math.round((loaded ?? 0) * 100)}%` }} />
+              </div>
+            </>
+          )}
+        </div>
+      )}
+      {hud && loaded === null && !message && <RideHud {...hud} />}
     </div>
   );
 }
