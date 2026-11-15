@@ -8,7 +8,7 @@ import { app, BrowserWindow, dialog, powerSaveBlocker, protocol, screen } from "
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { BridgeSupervisor } from "./bridge.js";
-import { RELAY_ORIGINS } from "./config.js";
+import { OUTSIDE_ORIGINS } from "./config.js";
 import { createLog } from "./log.js";
 import { installMenu } from "./menu.js";
 import { bridgeBinary, clientDir } from "./paths.js";
@@ -199,11 +199,11 @@ async function main() {
     bridgeUrl: () => supervisor.url,
     // The dev server also pushes changed code over a WebSocket of its own.
     extraOrigins: devServerUrl ? [pageOrigin.replace(/^http/, "ws")] : [],
-    relayOrigins: RELAY_ORIGINS,
+    relayOrigins: OUTSIDE_ORIGINS,
     onBlocked: (url) => blocked.push(url),
     log,
   });
-  protocol.handle(SCHEME, createStaticHandler({ root, bridgeUrl: () => supervisor.url ?? "ws://127.0.0.1:0", relayOrigins: RELAY_ORIGINS }));
+  protocol.handle(SCHEME, createStaticHandler({ root, bridgeUrl: () => supervisor.url ?? "ws://127.0.0.1:0", relayOrigins: OUTSIDE_ORIGINS }));
   installMenu({ logDir, checkForUpdates: null, development: !app.isPackaged });
 
   if (!(await startBridge())) return app.quit();
