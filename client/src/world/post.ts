@@ -6,6 +6,7 @@
 //      is mixed back over everything, as a lens does. There is no threshold.
 //   2. adaptation: the scene's average brightness is followed over a second or two, and the
 //      exposure moves against it, so riding towards the sun and away from it both read well.
+//      At night the eye opens much further, but not all the way: a night must look like one.
 //   3. grade: exposure, vignette, tone mapping, a gentle contrast curve, conversion to the
 //      display, then grain and dither.
 
@@ -82,7 +83,7 @@ void main() {
       vec2 uv = (vec2(float(x), float(y)) + 0.5) / vec2(7.0, 5.0);
       float weight = 1.0 - 0.7 * smoothstep(0.1, 0.7, length(uv - 0.5));
       float l = dot(texture2D(tSmall, uv).rgb, vec3(0.2126, 0.7152, 0.0722));
-      sum += log(max(l, 1e-4)) * weight;
+      sum += log(max(l, 1e-7)) * weight;
       weights += weight;
     }
   }
@@ -103,6 +104,7 @@ uniform float uBloom, uVignette, uGrain, uAgx, uAspect, uTime;
 uniform vec2 uSunUv;      // where the sun is on screen, 0 to 1 (may lie outside)
 uniform float uSunAhead;  // 1 when the sun is in front of the camera
 uniform float uGlare;
+uniform float uNight;     // 0 by day to 1 at night
 varying vec2 vUv;
 
 float brightness(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
@@ -157,7 +159,14 @@ void main() {
 
   // A bright scene closes the eye down, a dark one opens it, within limits.
   float seen = texture2D(tAdapt, vec2(0.5)).r;
-  colour *= uExposure * clamp(pow(uKey / max(seen, 1e-4), 0.85), uMinExposure, uMaxExposure);
+  colour *= uExposure * clamp(pow(uKey / max(seen, 1e-7), 0.85), uMinExposure, uMaxExposure);
+
+  // In the dark the eye sees with its rods: little colour, and what there is leans to blue.
+  // Whatever is properly lit, by the lamp or by the last of the dusk, keeps its colour.
+  if (uNight > 0.0) {
+    float dim = brightness(colour);
+    colour = mix(colour, dim * vec3(0.66, 0.9, 1.34), uNight * 0.72 * (1.0 - smoothstep(0.03, 0.4, dim)));
+  }
 
   colour += sunGlare();
 
@@ -201,6 +210,19 @@ export interface FinishSettings {
   agx: number;
   /** Strength of the glare around the sun when it is in or near the frame. */
   glare: number;
+  /**
+   * At night: the average brightness the eye aims for, lower than by day so that night looks like
+   * night, and how far it may open. The second is what keeps a moonless night dark: the land is a
+   * black shape under the stars, and the rider sees by the lamp.
+   */
+  nightKey: number;
+  nightMaxExposure: number;
+  /**
+   * At dusk the land is lit by the sky alone and would be a black shape against it. The eye is
+   * opened this much further half-way between day and night, so the land stays readable and the
+   * sky goes paler, as in a photograph of a landscape taken at dusk.
+   */
+  duskLift: number;
 }
 
 export const DEFAULT_FINISH: FinishSettings = {
@@ -214,6 +236,9 @@ export const DEFAULT_FINISH: FinishSettings = {
   grain: 0.018,
   agx: 0.25,
   glare: 0.42,
+  nightKey: 0.075,
+  nightMaxExposure: 170,
+  duskLift: 0.7,
 };
 
 export interface Finish {
@@ -221,8 +246,10 @@ export interface Finish {
   /**
    * Draws the scene and finishes the picture onto the screen.
    * @param sunDirection unit vector towards the sun, for the glare around it
+   * @param night 0 by day to 1 once it is fully dark: opens the eye and drains the colour from what is dim
+   * @param sunShows 1 with the sun in a clear sky, down to 0 when it has set or is behind cloud: scales its glare
    */
-  render(scene: THREE.Scene, camera: THREE.Camera, dtS: number, timeS: number, sunDirection: THREE.Vector3): void;
+  render(scene: THREE.Scene, camera: THREE.Camera, dtS: number, timeS: number, sunDirection: THREE.Vector3, night?: number, sunShows?: number): void;
   /** Sizes in device pixels. */
   setSize(width: number, height: number): void;
   dispose(): void;
@@ -266,6 +293,7 @@ export function createFinish(renderer: THREE.WebGLRenderer, settings: FinishSett
     uSunUv: { value: new THREE.Vector2(0.5, 0.5) },
     uSunAhead: { value: 0 },
     uGlare: { value: 0 },
+    uNight: { value: 0 },
     toneMappingExposure: { value: 1 },
   });
   const quad = new FullScreenQuad(downMaterial);
@@ -280,7 +308,7 @@ export function createFinish(renderer: THREE.WebGLRenderer, settings: FinishSett
 
   return {
     settings,
-    render(scene, camera, dtS, timeS, sunDirection) {
+    render(scene, camera, dtS, timeS, sunDirection, night = 0, sunShows = 1) {
       // The picture is tone mapped here, once, not by the renderer.
       renderer.toneMapping = THREE.NoToneMapping;
       renderer.setRenderTarget(sceneTarget);
@@ -316,9 +344,12 @@ export function createFinish(renderer: THREE.WebGLRenderer, settings: FinishSett
       u.tBloom!.value = smaller.texture;
       u.tAdapt!.value = adapt[0].texture;
       u.uExposure!.value = settings.exposure;
-      u.uKey!.value = settings.key;
+      u.uKey!.value = (settings.key + (settings.nightKey - settings.key) * night) * (1 + settings.duskLift * 4 * night * (1 - night));
       u.uMinExposure!.value = settings.minExposure;
-      u.uMaxExposure!.value = settings.maxExposure;
+      // The limit moves in stops, not in multiples, and most of the way early: at dusk the land has
+      // already lost the sun and is lit by the sky alone, long before the sky itself is dark.
+      u.uMaxExposure!.value = settings.maxExposure * (settings.nightMaxExposure / settings.maxExposure) ** (night ** 0.6);
+      u.uNight!.value = night;
       u.uBloom!.value = settings.bloom;
       u.uVignette!.value = settings.vignette;
       u.uGrain!.value = settings.grain;
@@ -330,7 +361,7 @@ export function createFinish(renderer: THREE.WebGLRenderer, settings: FinishSett
       const projected = sunDirection.clone().multiplyScalar(1e5).add(sunFrom.setFromMatrixPosition(camera.matrixWorld)).project(camera);
       u.uSunUv!.value.set(projected.x * 0.5 + 0.5, projected.y * 0.5 + 0.5);
       u.uSunAhead!.value = towards.z < 0 ? 1 : 0;
-      u.uGlare!.value = settings.glare;
+      u.uGlare!.value = settings.glare * sunShows;
       pass(gradeMaterial, null);
     },
     setSize(width, height) {

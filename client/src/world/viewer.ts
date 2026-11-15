@@ -2,14 +2,30 @@
 // look development: open /?world&s=300&yaw=-40 to stand 300 m along the road looking 40° left.
 //
 // Parameters: route (loop or climb), s (metres along the road), yaw and pitch (degrees, relative to the road), az (compass bearing),
-// h (eye height in metres), exp (exposure), haze (density multiplier), dpr (pixel ratio),
-// time (hour of the day, or morning, midday, afternoon, sunset; the clock when left out), day (day of the year).
+// h (eye height in metres), haze (density multiplier), dpr (pixel ratio).
+//
+// The moment shown:
+//   time     an hour of solar time (12 is when the sun is highest; 22.5 is night), or morning, midday,
+//            afternoon, sunset, night. Left out: the island's own clock, now.
+//   day      day of the year, 1 to 366 (81, the March equinox, unless the clock is followed); year
+//   moon     real (the default: the Moon of that moment), full, half, new, or none
+//   moonaz, moonel   where to put the Moon instead, as a compass bearing and a height in degrees
+// The weather:
+//   weather  clear, cloudy, overcast, drizzle, rain, or live (the real weather over Fogo now). Left out: clear.
+//   cloud    cover, 0 to 1                 rain   0 (dry) to 1 (a downpour)
+//   wind     metres a second               windfrom   compass bearing it blows from
+//   vis      how far one can see, metres   wet    how wet the ground is, 0 to 1 (follows the rain when left out)
+//   speed    the rider's speed in km/h, for the slant of the rain
+//   headlight   1 on, 0 off; left out, it comes on by itself in the dark
+// For measuring and scripting: bench (frame time), manual (frames drawn on request), debug (window.worldView).
 
 import * as THREE from "three";
 import { createRoute } from "../ride/route";
 import { loadWorld, WorldMissingError } from "./loadWorld";
-import { createWorldView, DEFAULT_LOOK } from "./scene";
-import { islandSun, islandSunAt, type SunPosition, TIMES_OF_DAY, type TimeOfDay } from "./sun";
+import { type MoonPosition, islandMoon, moonAt } from "./moon";
+import { type Conditions, createWorldView, DEFAULT_LOOK, type LookSettings, type WorldView } from "./scene";
+import { heldSunAt, islandClock, islandSun, islandSunAt, solarInstant, type SunPosition, TIMES_OF_DAY, type TimeOfDay } from "./sun";
+import { CLEAR_SKY, createWeatherSource, type Weather, WEATHER_PRESETS, type WeatherPreset } from "./weather";
 
 declare global {
   interface Window {
@@ -24,6 +40,8 @@ declare global {
     worldStep?: (s: number, timeS: number) => void;
     /** With ?bench: milliseconds to draw one frame, averaged, with the GPU made to finish each one. */
     benchMs?: number;
+    /** With ?debug: the view itself, to poke at from the console or a script. */
+    worldView?: WorldView;
   }
 }
 
@@ -51,9 +69,12 @@ export async function startViewer(root: HTMLElement): Promise<void> {
     return;
   }
 
-  const look = { ...DEFAULT_LOOK };
+  const look: LookSettings = { ...DEFAULT_LOOK };
   look.hazeDensity *= number(params, "haze", 1);
+  if (params.has("speed")) look.riderSpeedMps = number(params, "speed", 0) / 3.6;
   const view = createWorldView(canvas, data, look);
+  if (params.has("headlight")) view.headlight = params.get("headlight") === "0" ? "off" : "on";
+  if (params.has("debug")) window.worldView = view;
 
   const chosen = data.routes.find((entry) => entry.info.id === params.get("route")) ?? data.routes[0];
   if (!chosen) return;
@@ -98,17 +119,73 @@ export async function startViewer(root: HTMLElement): Promise<void> {
     if (event.code === "KeyS") pitch -= 2;
   });
 
+  // --- the moment shown
   const time = params.get("time");
+  const named = time !== null && time in TIMES_OF_DAY ? (time as TimeOfDay) : null;
+  const hours = time !== null && named === null && Number.isFinite(Number(time)) ? Number(time) : null;
+  const day = number(params, "day", 81);
+  const year = number(params, "year", islandClock(new Date()).year);
+  /** The moment the page stands for, when it is not simply now. Noon by the sun on the day asked for, for the named times. */
+  const fixedDay = params.has("day") ? solarInstant(12, day, year) : null;
+  const moment = (): Date => (hours !== null ? solarInstant(hours, day, year) : (fixedDay ?? new Date()));
   const sunNow = (): SunPosition => {
-    if (time !== null && time in TIMES_OF_DAY) return islandSun(new Date(), time as TimeOfDay);
-    if (time !== null && Number.isFinite(Number(time))) return islandSunAt(Number(time), number(params, "day", 81));
-    return islandSun(new Date(), "clock");
+    if (hours !== null) return islandSunAt(hours, day);
+    if (named !== null && named !== "clock") {
+      const fixed = TIMES_OF_DAY[named].hours;
+      // On a day given by number the named times work as they do in the game, for that day.
+      return fixedDay ? (named === "night" ? islandSunAt(fixed, day) : heldSunAt(fixed, day)) : islandSun(new Date(), named);
+    }
+    return islandSun(moment(), "clock");
+  };
+  const moonChoice = params.get("moon") ?? "real";
+  const moonNow = (sun: SunPosition): MoonPosition | null => {
+    if (moonChoice === "none") return null;
+    const real = hours !== null || named === null || named === "clock" ? moonAt(moment()) : islandMoon(fixedDay ?? new Date(), named);
+    const lit = { full: 1, half: 0.5, new: 0 }[moonChoice];
+    if (lit === undefined && !params.has("moonaz") && !params.has("moonel")) return real;
+    // A Moon put there by hand: by default well up, and far enough round from the sun to suit its shape.
+    const phase = lit === undefined ? real.phase : lit === 1 ? 0.5 : lit === 0.5 ? 0.25 : 0;
+    return {
+      azimuthDeg: number(params, "moonaz", (sun.azimuthDeg + 180 * (lit ?? 1) + 360) % 360),
+      elevationDeg: number(params, "moonel", lit === 0 ? -30 : 42),
+      illumination: lit ?? real.illumination,
+      phase,
+    };
+  };
+
+  // --- the weather
+  const preset = params.get("weather");
+  const live = preset === "live" ? createWeatherSource() : null;
+  const chosen0: Weather = preset !== null && preset in WEATHER_PRESETS ? WEATHER_PRESETS[preset as WeatherPreset].weather : CLEAR_SKY;
+  const weatherNow = (): Weather => {
+    const base = live ? live.at(new Date()) : chosen0;
+    const strength = Math.min(Math.max(number(params, "rain", 0), 0), 0.995);
+    return {
+      ...base,
+      cloudCover: number(params, "cloud", base.cloudCover),
+      // "rain" is a strength from 0 to 1; the game counts millimetres an hour (see rainStrength).
+      rainMmPerHour: params.has("rain") ? -2.5 * Math.log(1 - strength) : base.rainMmPerHour,
+      windMps: number(params, "wind", base.windMps),
+      windFromDeg: number(params, "windfrom", base.windFromDeg),
+      visibilityM: number(params, "vis", base.visibilityM),
+    };
+  };
+  const conditionsAt = (timeS: number): Conditions => {
+    const sun = sunNow();
+    return {
+      sun,
+      moon: moonNow(sun),
+      weather: weatherNow(),
+      // A still is the same picture every time it is taken: its clouds do not depend on when.
+      timeS: params.has("still") && !params.has("manual") ? number(params, "t", 0) : timeS,
+      ...(params.has("wet") ? { wetness: number(params, "wet", 0) } : {}),
+    };
   };
 
   let frames = 0;
   const frame = (now: number): void => {
     place();
-    view.setSun(sunNow());
+    view.setConditions(conditionsAt(now / 1000));
     view.render(now / 1000);
     frames += 1;
     if (frames === 3) {
@@ -137,7 +214,7 @@ export async function startViewer(root: HTMLElement): Promise<void> {
       window.worldStep = (to, timeS) => {
         s = to;
         place();
-        view.setSun(sunNow());
+        view.setConditions(conditionsAt(timeS));
         view.render(timeS);
       };
       return;

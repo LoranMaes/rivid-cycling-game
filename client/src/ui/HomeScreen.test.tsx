@@ -91,7 +91,7 @@ describe("start screen", () => {
     render(<App link={createFakeLink(paired)} loadSummaries={loadSummaries} />);
     await settle();
     expect(screen.getByTestId("island-light").textContent).toMatch(
-      /^(First light|Early light|Morning sun|Midday sun|Afternoon sun|Golden hour|Last light) on the island$/,
+      /^(Night|Moonlit night|Dawn|First light|Early light|Morning sun|Midday sun|Afternoon sun|Golden hour|Last light|Dusk) on the island$/,
     );
   });
 

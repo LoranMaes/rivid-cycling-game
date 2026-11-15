@@ -3,16 +3,53 @@
 //
 // All shaders write linear, scene-referred colour. Tone mapping happens once, at the end of the frame.
 
-import { AIR } from "./atmosphere";
+import { AIR, SHADOW_EDGE_M } from "./atmosphere";
+import { CLOUD_FIELD } from "./clouds";
+
+/**
+ * The beam of the rider's lamp, shared by everything it lights (the ground, and the rain in front
+ * of it). `lampBeam(from)` is the light arriving at a point `from` metres from the lamp, on a
+ * surface facing it.
+ */
+export const LAMP_BEAM = /* glsl */ `
+uniform vec4 uHeadPos;     // xyz: where the rider's lamp is, w: how strong (0 when it is off)
+uniform vec3 uHeadDir;     // unit vector along its beam
+uniform vec3 uHeadColour;
+
+vec3 lampBeam(vec3 from) {
+  float d2 = dot(from, from);
+  float along = dot(from, uHeadDir);
+  // Nothing behind the lamp, and nothing worth working out beyond 180 m.
+  if (along <= 0.15 || d2 > 32400.0) return vec3(0.0);
+  vec3 side = normalize(vec3(-uHeadDir.z, 0.0, uHeadDir.x));
+  vec3 above = cross(side, uHeadDir);
+  // Tangents of the angles off the beam's axis: x sideways, y upwards.
+  float x = dot(from, side) / along;
+  float y = dot(from, above) / along;
+  // Shaped like a good road lamp. The beam is strongest along its axis, which is what reaches far
+  // down the road; towards the ground close by it is held back, or the first few metres would
+  // blind the rider to the rest. Above the axis it is cut off: light there only shows up the rain.
+  float down = max(-y, 0.0);
+  float reach = 1.0 / (1.0 + pow(down / 0.05, 1.5));
+  float up = max(y, 0.0);
+  float cut = mix(0.07, 1.0, exp(-up * up / 0.0036));
+  // A core some 13 degrees to either side, and a faint spill far wider that finds the verges.
+  float wide = exp(-x * x / 0.05) + 0.13 * exp(-x * x / 0.7);
+  return uHeadColour * (uHeadPos.w * reach * cut * wide / (d2 + 4.0));
+}
+`;
 
 /** Lighting, sky lookups and haze. Included by every fragment shader. */
 export const COMMON = /* glsl */ `
 #define PI 3.141592653589793
 
-uniform vec3 uSunDir;      // unit vector towards the sun
-uniform vec3 uSunLight;    // light arriving on a surface that faces the sun
+// "The sun" below is whatever lights the land: the sun by day, the Moon once the sun is down.
+uniform vec3 uSunDir;      // unit vector towards it
+uniform vec3 uSunLight;    // its light on a surface facing it where the camera is, cloud shadow included (for things with no cloud shadows of their own)
+uniform vec3 uKeyLight;    // the same before any cloud gets in the way
 uniform vec3 uSh[9];       // the sky's light as spherical harmonics, in the world's axes
-uniform sampler2D uSky;    // the sky, equirectangular: worked out again whenever the sun has moved
+uniform sampler2D uSky;    // the sky with its clouds, equirectangular: worked out again whenever it has changed
+uniform vec4 uWet;         // x: how wet the ground is (0 dry to 1 soaked), y: rain falling now (0 to 1), z: how much water stands in puddles
 // The height of the horizon towards the sun, for the sun's shadows far from the camera. The island's
 // maps hold it for sixteen compass directions; these are the two either side of the sun.
 uniform sampler2D uHorizonA;
@@ -30,6 +67,9 @@ uniform float uShadowRange;     // metres from the camera that the shadow map co
 
 uniform float uShadowDepthM;    // metres between the shadow map's near and far planes
 uniform float uShadowTexelM;    // metres one shadow-map texel covers
+
+${CLOUD_FIELD}
+${LAMP_BEAM}
 
 float interleavedNoise(vec2 p) {
   return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715))));
@@ -90,6 +130,13 @@ float farShadow(vec2 islandUv) {
   return smoothstep(horizon - 0.012, horizon + 0.012, uSunElevation);
 }
 
+// All that stands between a place and the sun: the land far off, things near by, and the clouds.
+float sunShadow(vec2 islandUv, vec3 worldPos, vec3 normal) {
+  // On a night without a Moon there is no light to shadow, and nothing to work out.
+  if (uKeyLight.r + uKeyLight.g + uKeyLight.b <= 0.0) return 0.0;
+  return min(farShadow(islandUv), nearShadow(worldPos, normal)) * cloudShadow(worldPos, uSunDir);
+}
+
 // lod is how blurred a reading is wanted, counted as for an image 4096 wide; the sky is kept at 1024.
 vec3 skyRadiance(vec3 d, float lod) {
   vec2 uv = vec2(atan(d.x, -d.z) / (2.0 * PI) + 0.5, 0.5 - asin(clamp(d.y, -1.0, 1.0)) / PI);
@@ -136,7 +183,7 @@ vec3 shade(vec3 albedo, float roughness, float f0, vec3 N, vec3 V, float shadow,
   float specular = ggxD(NoH, a) * ggxV(NoV, NoL, a) * fresnel;
   // Tiny pits and cracks hold shadow even where the sun reaches.
   float sunAo = mix(1.0, ao, 0.55);
-  vec3 sun = (diffuse * (1.0 - fresnel) + specular) * uSunLight * (NoL * shadow * sunAo);
+  vec3 sun = (diffuse * (1.0 - fresnel) + specular) * uKeyLight * (NoL * shadow * sunAo);
 
   vec3 ambient = diffuse * skyIrradiance(N) * (ao * skyVisible);
 
@@ -146,9 +193,44 @@ vec3 shade(vec3 albedo, float roughness, float f0, vec3 N, vec3 V, float shadow,
   vec4 r = roughness * vec4(-1.0, -0.0275, -0.572, 0.022) + vec4(1.0, 0.0425, 1.04, -0.04);
   float a004 = min(r.x * r.x, exp2(-9.28 * NoV)) * r.x + r.y;
   float amount = f0 * (-1.04 * a004 + r.z) + (1.04 * a004 + r.w);
-  vec3 mirror = skyIrradiance(R) / PI * amount * (ao * skyVisible);
+  vec3 mirrored = skyIrradiance(R) / PI;
+  // Only water makes a surface smooth enough to show the sky itself: its clouds, the glow where
+  // the sun went down. Dry ground never gets here.
+  if (roughness < 0.42) {
+    vec3 up = normalize(vec3(R.x, abs(R.y) + 0.03, R.z));
+    mirrored = mix(min(skyRadiance(up, 2.5 + roughness * 14.0), vec3(4.0)), mirrored, smoothstep(0.2, 0.42, roughness));
+  }
+  vec3 mirror = mirrored * amount * (ao * skyVisible);
 
   return sun + ambient + mirror;
+}
+
+// Light from the rider's lamp leaving a surface towards the eye. The lamp sits almost where the
+// eye is, so what it lights is seen from the lit side and its shadows hide behind what casts them:
+// it needs none.
+//   retro: for paint with glass beads in it, which sends light straight back to where it came from
+vec3 lamp(vec3 worldPos, vec3 albedo, float roughness, float f0, vec3 N, vec3 V, float ao, float retro) {
+  if (uHeadPos.w <= 0.0) return vec3(0.0);
+  vec3 from = worldPos - uHeadPos.xyz;
+  vec3 light = lampBeam(from);
+  if (light.r + light.g + light.b <= 0.0) return vec3(0.0);
+  vec3 L = -normalize(from);
+  float facing = dot(N, L);
+  float NoL = max(facing, 0.0);
+  // A rough surface lit at a glancing angle and seen from where the light is looks far brighter
+  // than a smooth matt one would: all the little faces turned towards the lamp are also turned
+  // towards the eye. Without this a road is black beyond a few metres. (After Oren and Nayar.)
+  float caught = mix(NoL, 0.25 + 0.75 * NoL, roughness * 0.8) * smoothstep(-0.02, 0.06, facing);
+  float a = max(roughness * roughness, 0.002);
+  float NoV = max(dot(N, V), 1e-4);
+  vec3 H = normalize(V + L);
+  float fresnel = f0 + (1.0 - f0) * pow(1.0 - max(dot(V, H), 0.0), 5.0);
+  float specular = ggxD(max(dot(N, H), 0.0), a) * ggxV(NoV, NoL, a) * fresnel * NoL;
+  vec3 lit = light * ((albedo / PI) * (caught * (1.0 - fresnel) + retro) * mix(1.0, ao, 0.55) + specular);
+  // A white block a few metres in front of the lamp sends back fifty times what the asphalt
+  // beside it does. The eye copes with that; a screen does not, and the block would be a white
+  // hole in the picture. So the brightest of the lamp's light is held back, as an eye squinting.
+  return lit / (1.0 + dot(lit, vec3(0.2126, 0.7152, 0.0722)) / 0.05);
 }
 
 // Air between the eye and the surface: it dims what is behind it and adds the colour of the
@@ -442,9 +524,15 @@ void main() {
   N += sideNormal * (b.x + b.y);
   N = normalize(N);
 
-  float shadow = min(farShadow(islandUv), nearShadow(vWorld, base));
-  // Bare ground is matt: without this floor, slopes seen towards the sun take on a sheen like wet sand.
-  vec3 colour = shade(albedo, clamp(rough, 0.82, 1.0), 0.02, N, V, shadow, ao, light.a);
+  // Rain soaks in: the ground goes darker and takes on a dull sheen.
+  albedo *= 1.0 - uWet.x * 0.42;
+  rough = mix(rough, 0.6, uWet.x * 0.6);
+
+  float shadow = sunShadow(islandUv, vWorld, base);
+  // Bare dry ground is matt: without this floor, slopes seen towards the sun take on a sheen like wet sand.
+  rough = clamp(rough, mix(0.82, 0.5, uWet.x), 1.0);
+  vec3 colour = shade(albedo, rough, 0.02, N, V, shadow, ao, light.a);
+  colour += lamp(vWorld, albedo, rough, 0.02, N, V, ao, 0.0);
   gl_FragColor = vec4(applyHaze(colour, vWorld), 1.0);
 }
 `;
@@ -532,14 +620,33 @@ void main() {
   albedo = mix(albedo, vec3(0.62, 0.61, 0.57) * (0.8 + 0.3 * arh.b), paint);
   rough = mix(rough, 0.62, paint);
 
+  // Rain: water fills the grain of the asphalt, which goes dark and glossy, and stands in the
+  // wheel tracks and the low patches as puddles that mirror the sky.
+  if (uWet.x > 0.0) {
+    float low = fbm(vec2(x * 0.45 + 3.0, s * 0.09)) * 0.75 + fbm(vec2(x * 1.7, s * 0.4 + 9.0)) * 0.25 + track * 0.16;
+    float pool = smoothstep(0.66, 0.76, low + uWet.z * 0.2) * uWet.x;
+    albedo *= mix(1.0, mix(0.5, 0.72, paint), uWet.x);
+    rough = mix(rough, 0.3, uWet.x * 0.85);
+    rough = mix(rough, 0.05, pool);
+    bump *= 1.0 - 0.92 * pool;
+    // Rain falling into standing water keeps its surface moving.
+    if (uWet.y > 0.0) {
+      vec2 ring = vec2(fbm(vec2(x, s) * 9.0 + uTime * vec2(1.7, 2.3)), fbm(vec2(x, s) * 9.0 - uTime * vec2(2.1, 1.3) + 5.0)) - 0.47;
+      bump += ring * (0.5 * uWet.y * pool);
+    }
+  }
+  rough = clamp(rough, mix(0.45, 0.04, uWet.x), 1.0);
+
   // Road-space bumps onto the world: x across the road, y along it.
   vec3 up = normalize(vNormal);
   vec3 along = normalize(vAlong);
   vec3 across = normalize(cross(along, up));
   vec3 N = normalize(up + (across * bump.x + along * bump.y) * mix(0.8, 0.35, smoothstep(10.0, 120.0, dist)));
 
-  float shadow = min(farShadow(islandUv), nearShadow(vWorld, up));
-  vec3 colour = shade(albedo * 0.82, clamp(rough, 0.45, 1.0), 0.04, N, V, shadow, arh.r, light.a);
+  float shadow = sunShadow(islandUv, vWorld, up);
+  vec3 colour = shade(albedo * 0.82, rough, 0.04, N, V, shadow, arh.r, light.a);
+  // Road paint has glass beads in it and shines back at a lamp from any distance.
+  colour += lamp(vWorld, albedo * 0.82, rough, 0.04, N, V, arh.r, paint * 0.35);
   gl_FragColor = vec4(applyHaze(colour, vWorld), 1.0);
 }
 `;
@@ -585,7 +692,8 @@ void main() {
   vec3 N = normalize(vec3(-slope.x, 1.0, -slope.y));
   // Wind does not blow evenly: the sea shows broad smoother and rougher patches.
   float gust = fbm(vWorld.xz * 0.00045 + vec2(uTime * 0.004, 0.0));
-  float rough = mix(0.34, 0.07, fine) * (0.65 + 0.7 * gust);
+  // Rain pocks the surface and takes the shine off it.
+  float rough = mix(0.34, 0.07, fine) * (0.65 + 0.7 * gust) + 0.12 * uWet.y;
 
   float NoV = max(dot(N, V), 1e-3);
   float fresnel = 0.02 + 0.98 * pow(1.0 - NoV, 5.0);
@@ -607,7 +715,8 @@ void main() {
   float glitter = ggxD(max(dot(N, H), 0.0), a) * ggxV(NoV, NoL, a) * NoL
                 * (0.02 + 0.98 * pow(1.0 - max(dot(V, H), 0.0), 5.0));
 
-  vec3 colour = mix(body, mirrored, fresnel) + uSunLight * glitter;
+  // The glitter path: under the sun by day, under the Moon at night.
+  vec3 colour = mix(body, mirrored, fresnel) + uKeyLight * (glitter * cloudShadow(vWorld, uSunDir));
   gl_FragColor = vec4(applyHaze(colour, vWorld), 1.0);
 }
 `;
@@ -624,20 +733,170 @@ void main() {
 }
 `;
 
+/**
+ * How the cloud layer looks from below. Needs PI, `uNoise` and CLOUD_FIELD before it. Used for the
+ * sky as it is seen, pixel by pixel, and for the picture of the sky that lights and hazes the land.
+ */
+export const CLOUD_LOOK = /* glsl */ `
+uniform vec3 uCloudLight;      // light of the sun or the Moon arriving at the layer
+uniform vec3 uCloudLightDir;   // unit vector towards it
+uniform vec3 uCloudAmbient;    // the sky above the layer and the ground below it, as they light it
+uniform vec3 uCloudOrigin;     // where the layer is seen from
+uniform float uCloudDeck;      // 0 for scattered cloud to 1 for an unbroken deck, which reaches the horizon
+
+float henyey(float mu, float g) {
+  float g2 = g * g;
+  return (1.0 - g2) / (4.0 * PI * pow(1.0 + g2 - 2.0 * g * mu, 1.5));
+}
+
+// The colour of a stretch of cloud seen from underneath.
+//   tau: its optical thickness. tauTowardsLight: the same a little way towards the sun.
+//   mu: cosine of the angle between the line of sight and the sun.
+vec3 cloudColour(float tau, float tauTowardsLight, float mu) {
+  // Light reaches the underside by being scattered many times on its way down: the thicker the
+  // cloud, the less arrives and the greyer its base.
+  float through = 1.0 / (1.0 + 0.25 * tau);
+  // Thicker towards the light means this spot lies in the cloud's own shade.
+  float relief = clamp(1.0 + (tau - tauTowardsLight) * 0.07, 0.6, 1.3);
+  float high = max(uCloudLightDir.y, 0.0);
+  // A low sun lights the layer from the side and from underneath: the colour of a sunset.
+  float low = 1.0 - smoothstep(0.03, 0.26, uCloudLightDir.y);
+  float lit = high * through * relief / PI
+            + henyey(mu, 0.72) * exp(-0.3 * tau) * 0.5                              // the bright rim of thin cloud near the sun
+            + low * (0.5 + 0.5 * mu) * (0.1 + 0.16 * relief) * (0.35 + 0.65 * through);
+  return uCloudLight * lit + uCloudAmbient * (0.1 + 0.9 * through);
+}
+
+// The sky along a direction with the layer in front of it.
+//   air: the clear sky there. detail: how much fine detail to add to the cloud edges (0 for none).
+// Returns the colour, and in a the share of what lies beyond the layer (sun, Moon, stars) that still shows.
+vec4 withClouds(vec3 air, vec3 dir, float detail) {
+  float t = cloudDistance(uCloudOrigin.y, max(dir.y, 0.0));
+  vec2 p = uCloudOrigin.xz + dir.xz * t;
+  float field = cloudField(p);
+  if (detail > 0.0) field += (texture(uNoise, (p + uCloudDrift) / 15000.0).b - 0.47) * detail;
+  float tau = cloudThicknessOf(field);
+  vec2 towards = uCloudLightDir.xz / max(length(uCloudLightDir.xz), 0.05) * 380.0;
+  float tauTowardsLight = cloudThickness(p + towards);
+  float mu = dot(dir, uCloudLightDir);
+  // Far clouds sink into the air in front of them.
+  float far = exp(-t / 55000.0);
+  float alpha = (1.0 - exp(-tau * 0.85)) * far;
+  vec3 sky = mix(air, cloudColour(tau, tauTowardsLight, mu), alpha);
+  // An unbroken deck reaches the horizon, where it is one grey sheet seen through the air.
+  float sheet = uCloudDeck * (1.0 - far);
+  float mean = uCloudShape.z * 0.6;
+  sky = mix(sky, mix(cloudColour(mean, mean, mu), air, 0.3), sheet);
+  return vec4(sky, exp(-tau * 1.3) * (1.0 - sheet));
+}
+`;
+
 export const SKY_FRAGMENT = /* glsl */ `
 ${COMMON}
+${CLOUD_LOOK}
+
+uniform sampler2D uAir;     // the clear sky, equirectangular; the clouds are drawn over it here, sharp
+uniform vec3 uSunDiscDir;   // unit vector towards the sun itself, wherever it is
+uniform vec3 uSunDisc;      // the light of its disc; nothing once it has set
+uniform vec3 uMoonDir;
+uniform vec3 uMoonLit;      // unit vector from the Moon towards the sun that lights it: sets its phase and which way its horns point
+uniform vec4 uMoonDisc;     // rgb: the light of its sunlit ground, w: its radius as an angle (0: not drawn)
+uniform float uStars;       // 0 by day to 1 at night
+uniform mat3 uStarTurn;     // from the world's axes to the sky's own, which turn about the pole through the night
 
 varying vec3 vDir;
 
+vec2 hash22(vec2 p) {
+  vec3 q = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973));
+  q += dot(q, q.yzx + 33.33);
+  return fract((q.xx + q.yz) * q.zy);
+}
+
+// The Moon: a ball lit from one side, with its seas. pixel is the angle one pixel covers.
+vec3 moon(vec3 dir, float pixel) {
+  float radius = uMoonDisc.w;
+  if (dot(dir, uMoonDir) < cos(radius * 1.4)) return vec3(0.0);
+  vec3 right = normalize(cross(vec3(0.0, 1.0, 0.0), uMoonDir));
+  vec3 upward = cross(uMoonDir, right);
+  vec2 q = vec2(dot(dir, right), dot(dir, upward)) / sin(radius);
+  float r = length(q);
+  float edge = pixel / radius;
+  float inside = 1.0 - smoothstep(1.0 - edge, 1.0 + edge, r);
+  vec3 n = right * q.x + upward * q.y - uMoonDir * sqrt(max(1.0 - r * r, 0.0));
+  float facing = dot(n, uMoonLit);
+  // Its dusty ground sends light back almost evenly, so a full Moon is a flat disc, not a shaded ball.
+  float lit = smoothstep(-0.03, 0.1, facing) * pow(max(facing, 0.0), 0.35);
+  // The seas of dark lava, always in the same place on its face.
+  float seas = smoothstep(0.40, 0.62, textureLod(uNoise, q * 0.022 + vec2(0.31, 0.64), 0.0).r);
+  // The dark side is not quite black: the Earth lights it a little.
+  return uMoonDisc.rgb * (lit * mix(1.12, 0.6, seas) + 0.012) * inside;
+}
+
+// Stars, and the Milky Way. The sky is cut into cells on the faces of a cube and each cell holds
+// at most one star, at a place and of a brightness that depend only on the cell: they never move
+// against each other, and never flicker as the view turns, because each is drawn as a soft dot a
+// pixel or so wide whatever the resolution.
+vec3 stars(vec3 dir, float pixel) {
+  vec3 d = uStarTurn * dir;
+  vec3 a = abs(d);
+  vec2 uv;
+  float face;
+  if (a.x >= a.y && a.x >= a.z) { uv = d.yz / a.x; face = d.x > 0.0 ? 1.0 : 2.0; }
+  else if (a.y >= a.z) { uv = d.zx / a.y; face = d.y > 0.0 ? 3.0 : 4.0; }
+  else { uv = d.xy / a.z; face = d.z > 0.0 ? 5.0 : 6.0; }
+
+  // A band of light too faint to make out as stars, and more stars along it.
+  float off = dot(d, vec3(0.42, 0.55, 0.72));
+  float band = exp(-off * off / 0.04);
+  float clumps = textureLod(uNoise, d.xz * 0.045 + 0.1, 0.0).r * textureLod(uNoise, d.yx * 0.1 + 0.6, 0.0).g;
+  vec3 light = vec3(0.7, 0.82, 1.0) * (band * (0.25 + 3.2 * clumps) * 1.7e-4);
+
+  const float CELLS = 48.0;
+  vec2 g = uv * CELLS;
+  vec2 cell = floor(g);
+  vec2 seed = cell + face * 157.0;
+  vec2 h = hash22(seed);
+  vec2 k = hash22(seed + 71.3);
+  // Cells near the corners of a face cover less sky; fewer of them get a star, so the sky fills evenly.
+  float stretch = 1.0 + dot(uv, uv);
+  if (k.x < (0.55 + 0.4 * band) * pow(stretch, -1.5)) {
+    vec2 centre = cell + 0.25 + 0.5 * h;
+    float away = length(g - centre) / (CELLS * pow(stretch, 0.75));   // an angle, near enough
+    float size = max(pixel * 0.8, 0.0005);
+    float core = exp(-away * away / (2.0 * size * size));
+    // A few bright stars and a great many faint ones.
+    float flux = (0.012 + pow(k.y, 14.0)) * 5.5e-8;
+    // They twinkle, but barely: this is clear air over an ocean.
+    float twinkle = 1.0 + 0.1 * sin(uTime * (2.0 + 6.0 * h.x) + h.y * 60.0);
+    vec3 tint = mix(vec3(0.72, 0.84, 1.0), vec3(1.0, 0.84, 0.62), h.y);
+    light += tint * (flux * twinkle * core / (6.2832 * size * size));
+  }
+  // The thick air near the horizon swallows them.
+  return light * smoothstep(-0.01, 0.22, dir.y);
+}
+
 void main() {
   vec3 dir = normalize(vDir);
+  float pixel = length(fwidth(dir));
   // The sky has no ground; below the horizon, continue the haze so nothing shows through gaps.
-  vec3 sky = skyRadiance(vec3(dir.x, max(dir.y, 0.0), dir.z), 0.0);
-  // The sun's own disc, half a degree across. Far brighter than anything else; the finish turns
-  // that into glow and glare.
-  float fromSun = acos(clamp(dot(dir, uSunDir), -1.0, 1.0));
-  sky += uSunLight * 1400.0 * (1.0 - smoothstep(0.0042, 0.0052, fromSun));
-  gl_FragColor = vec4(sky, 1.0);
+  vec3 above = vec3(dir.x, max(dir.y, 0.0), dir.z);
+  vec2 uv = vec2(atan(above.x, -above.z) / (2.0 * PI) + 0.5, 0.5 - asin(clamp(above.y, -1.0, 1.0)) / PI);
+  vec3 sky = textureLod(uAir, uv, 0.0).rgb;
+
+  // What lies beyond the air and the clouds. First the sun's own disc, half a degree across: far
+  // brighter than anything else; the finish turns that into glow and glare.
+  float fromSun = acos(clamp(dot(dir, uSunDiscDir), -1.0, 1.0));
+  vec3 beyond = uSunDisc * (1.0 - smoothstep(0.0042, 0.0052, fromSun));
+  if (uMoonDisc.w > 0.0) beyond += moon(dir, pixel);
+  if (uStars > 0.0) beyond += stars(dir, pixel) * uStars;
+
+  float shows = 1.0;
+  if (uCloudShape.z > 0.0) {
+    vec4 clouded = withClouds(sky, dir, 0.15);
+    sky = clouded.rgb;
+    shows = clouded.a;
+  }
+  gl_FragColor = vec4(sky + beyond * shows, 1.0);
 }
 `;
 
@@ -702,10 +961,15 @@ void main() {
   float dusty = smoothstep(0.55, 0.95, n.y) * 0.45 + smoothstep(-0.1, -0.45, vLocal.y) * 0.6;
   albedo = mix(albedo, dust, clamp(dusty, 0.0, 0.8));
 
-  float shadow = min(farShadow((vWorld.xz - uIsland.xy) * uIsland.zw), nearShadow(vWorld, n));
+  // Wet rock is darker, and shines where it faces the sky.
+  albedo *= 1.0 - uWet.x * 0.38;
+  float rough = clamp(arh.g - uWet.x * 0.3 * smoothstep(-0.2, 0.6, n.y), mix(0.6, 0.38, uWet.x), 1.0);
+
+  float shadow = sunShadow((vWorld.xz - uIsland.xy) * uIsland.zw, vWorld, n);
   // Where a rock meets the ground, little sky reaches it.
   float contact = mix(0.45, 1.0, smoothstep(-0.45, 0.1, vLocal.y));
-  vec3 colour = shade(albedo, clamp(arh.g, 0.6, 1.0), 0.035, N, V, shadow, arh.r * contact, light.a);
+  vec3 colour = shade(albedo, rough, 0.035, N, V, shadow, arh.r * contact, light.a);
+  colour += lamp(vWorld, albedo, rough, 0.035, N, V, arh.r * contact, 0.0);
   gl_FragColor = vec4(applyHaze(colour, vWorld), 1.0);
 }
 `;
@@ -743,9 +1007,14 @@ void main() {
   float splash = smoothstep(-0.05, -0.24, vLocal.y) * (0.5 + 0.5 * grain);
   albedo = mix(albedo, vec3(0.17, 0.145, 0.125), splash * 0.7);
 
-  float shadow = min(farShadow((vWorld.xz - uIsland.xy) * uIsland.zw), nearShadow(vWorld, N));
+  albedo *= 1.0 - uWet.x * 0.2;
+  float rough = mix(0.82, 0.5, uWet.x);
+
+  float shadow = sunShadow((vWorld.xz - uIsland.xy) * uIsland.zw, vWorld, N);
   float contact = mix(0.55, 1.0, smoothstep(-0.24, 0.0, vLocal.y));
-  vec3 colour = shade(albedo, 0.82, 0.04, N, V, shadow, contact, light.a);
+  vec3 colour = shade(albedo, rough, 0.04, N, V, shadow, contact, light.a);
+  // The white paint is there to be seen at night: it throws a share of a lamp's light straight back.
+  colour += lamp(vWorld, albedo, rough, 0.04, N, V, contact, paint * 0.12);
   gl_FragColor = vec4(applyHaze(colour, vWorld), 1.0);
 }
 `;
@@ -765,13 +1034,17 @@ void main() {
 `;
 
 /**
- * Draws the whole sky, equirectangular, for one position of the sun. The same sums as
- * `skyRadiance` in atmosphere.ts, from the same constants. Below the horizon it mirrors the sky
- * above, so that blurred readings near the horizon do not pick up darkness.
+ * Draws the whole clear sky, equirectangular, for one position of the sun and of the Moon. The
+ * same sums as `skyRadiance` in atmosphere.ts, from the same constants. Below the horizon it
+ * mirrors the sky above, so that blurred readings near the horizon do not pick up darkness.
  */
 export const SKY_BAKE_FRAGMENT = /* glsl */ `
 #define PI 3.141592653589793
 uniform vec3 uSunDir;
+uniform float uSunPower;    // 1, or 0 once the sun is too far down to light any air over the island
+uniform vec3 uMoonDir;
+uniform float uMoonPower;   // the Moon's light as a share of the sun's (0: none)
+uniform vec3 uNightSky;     // the sky's own faint light, which is all there is on a moonless night
 varying vec2 vUv;
 
 const float R = ${glsl(AIR.planetRadiusM)};
@@ -794,6 +1067,9 @@ const float LIFT_CURVE = ${glsl(AIR.liftCurve)};
 const float LOWEST_LOOK = ${glsl(AIR.lowestLook)};
 const int VIEW_STEPS = ${AIR.viewSteps};
 const int LIGHT_STEPS = ${AIR.lightSteps};
+const float SHADOW_LOW = ${glsl(SHADOW_EDGE_M[0])};
+const float SHADOW_HIGH = ${glsl(SHADOW_EDGE_M[1])};
+const vec3 TWILIGHT = ${vec3(AIR.twilight)};
 
 // Height above the ground of the point t metres along a ray that starts h0 up, at an angle whose
 // cosine from the vertical is cosUp. Written so that the planet's radius cancels before rounding.
@@ -817,14 +1093,17 @@ vec3 through(vec3 depth) {
   return exp(-(RAYLEIGH * depth.x + vec3(MIE_EXTINCTION) * depth.y + OZONE * depth.z));
 }
 
-void main() {
-  float azimuth = (vUv.x - 0.5) * 2.0 * PI;
-  float cosUp = max(sin(abs(0.5 - vUv.y) * PI), LOWEST_LOOK);
-  float across = sqrt(1.0 - cosUp * cosUp);
-  vec3 dir = vec3(sin(azimuth) * across, cosUp, -cos(azimuth) * across);
-  float mu = dot(dir, uSunDir);
+// Light from one source (the sun, or the Moon) scattered towards the eye along a direction, per unit of its strength.
+vec3 scattered(vec3 dir, float cosUp, vec3 light) {
+  float mu = dot(dir, light);
   float phaseR = (3.0 / (16.0 * PI)) * (1.0 + mu * mu) + MULTIPLE / (4.0 * PI);
   float phaseM = (1.0 - MIE_G * MIE_G) / (4.0 * PI * pow(1.0 + MIE_G * MIE_G - 2.0 * MIE_G * mu, 1.5)) + MULTIPLE / (4.0 * PI);
+
+  // Once the sun is at the horizon, most of what lights the sky no longer comes straight from it
+  // but from the rest of the sky, by many paths. That light is blue, reaches into the Earth's
+  // shadow, and fades as the sun sinks: the blue hour. By day there is none of it here; the flat
+  // share in the phase functions above stands for it.
+  float dusk = (1.0 - smoothstep(-0.05, 0.1, light.y)) * exp(min(light.y, 0.0) * 20.0);
 
   float len = toTop(OBSERVER, cosUp);
   float r0 = R + OBSERVER;
@@ -841,16 +1120,74 @@ void main() {
     vec3 density = densities(h);
     vec3 half_ = passed + density * dt * 0.5;
     passed += density * dt;
-    float sunCosUp = ((r0 + t * cosUp) * uSunDir.y + t * (dir.x * uSunDir.x + dir.z * uSunDir.z)) / (R + h);
-    float sunLen = toTop(h, sunCosUp);
-    float sunDt = sunLen / float(LIGHT_STEPS);
-    vec3 toSun = vec3(0.0);
+    float lightCosUp = ((r0 + t * cosUp) * light.y + t * (dir.x * light.x + dir.z * light.z)) / (R + h);
+    // After sunset the Earth stands between the sun and the lower air. This is what makes dusk:
+    // the shadow climbs the sky from the east while the high air in the west is still lit.
+    float lowest = lightCosUp >= 0.0 ? h : (R + h) * sqrt(max(1.0 - lightCosUp * lightCosUp, 0.0)) - R;
+    float clear = smoothstep(SHADOW_LOW, SHADOW_HIGH, lowest);
+    if (dusk > 0.0) sum += through(half_) * (RAYLEIGH * density.x + vec3(MIE_SCATTER) * density.y) * TWILIGHT * (dusk * dt);
+    if (clear <= 0.0) continue;
+    float lightLen = toTop(h, lightCosUp);
+    float lightDt = lightLen / float(LIGHT_STEPS);
+    vec3 toLight = vec3(0.0);
     for (int j = 0; j < LIGHT_STEPS; j++) {
-      toSun += densities(heightAt(h, sunCosUp, (float(j) + 0.5) * sunDt)) * sunDt;
+      toLight += densities(heightAt(h, lightCosUp, (float(j) + 0.5) * lightDt)) * lightDt;
     }
-    sum += through(half_ + toSun) * (RAYLEIGH * density.x * phaseR + vec3(MIE_SCATTER) * density.y * phaseM) * dt;
+    sum += through(half_ + toLight) * clear * (RAYLEIGH * density.x * phaseR + vec3(MIE_SCATTER) * density.y * phaseM) * dt;
   }
-  vec3 sky = sum * SUN * (vec3(HORIZON_SHARE) + ZENITH_LIFT * pow(cosUp, LIFT_CURVE));
+  return sum;
+}
+
+void main() {
+  float azimuth = (vUv.x - 0.5) * 2.0 * PI;
+  float cosUp = max(sin(abs(0.5 - vUv.y) * PI), LOWEST_LOOK);
+  float across = sqrt(1.0 - cosUp * cosUp);
+  vec3 dir = vec3(sin(azimuth) * across, cosUp, -cos(azimuth) * across);
+  vec3 lift = vec3(HORIZON_SHARE) + ZENITH_LIFT * pow(cosUp, LIFT_CURVE);
+  vec3 sky = vec3(0.0);
+  if (uSunPower > 0.0) sky += scattered(dir, cosUp, uSunDir) * SUN * uSunPower * lift;
+  // Moonlight is sunlight: it makes the same blue sky, only far too faint to see as blue.
+  if (uMoonPower > 0.0) sky += scattered(dir, cosUp, uMoonDir) * SUN * uMoonPower * lift;
+  // The night sky's own glow comes from a thin layer high up, seen through more of it towards the horizon.
+  sky += uNightSky * (1.0 + 1.3 * pow(1.0 - cosUp, 3.0));
   gl_FragColor = vec4(sky, 1.0);
+}
+`;
+
+/**
+ * The clear sky with the cloud layer drawn over it, equirectangular: the picture the land is lit,
+ * hazed and mirrored by. The sky that is seen is drawn with the same clouds, pixel by pixel, in
+ * `SKY_FRAGMENT`.
+ */
+export const SKY_CLOUDS_FRAGMENT = /* glsl */ `
+#define PI 3.141592653589793
+uniform sampler2D uAir;
+uniform sampler2D uNoise;
+varying vec2 vUv;
+
+${CLOUD_FIELD}
+${CLOUD_LOOK}
+
+void main() {
+  vec3 sky = texture(uAir, vUv).rgb;
+  if (uCloudShape.z > 0.0) {
+    float azimuth = (vUv.x - 0.5) * 2.0 * PI;
+    float up = sin(abs(0.5 - vUv.y) * PI);
+    float across = sqrt(1.0 - up * up);
+    sky = withClouds(sky, vec3(sin(azimuth) * across, up, -cos(azimuth) * across), 0.0).rgb;
+  }
+  gl_FragColor = vec4(sky, 1.0);
+}
+`;
+
+/** Reads the top half of the sky's picture small, for working out the light that falls from it. */
+export const SKY_SHRINK_FRAGMENT = /* glsl */ `
+uniform sampler2D uSky;
+uniform float uLod;
+varying vec2 vUv;
+
+void main() {
+  // Rows from the zenith down to the horizon; the picture's lower half only mirrors them.
+  gl_FragColor = textureLod(uSky, vec2(vUv.x, vUv.y * 0.5), uLod);
 }
 `;

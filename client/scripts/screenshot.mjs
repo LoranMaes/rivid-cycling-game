@@ -24,7 +24,17 @@ export const VIEWPOINTS = {
   "04-hairpin": "route=climb&s=4068&pitch=-5&time=16.6",
   "05-out-to-sea": "route=climb&s=6033&az=215&pitch=-8&time=16.6",
   "06-crater-rim-in-the-morning": "route=climb&s=8473&pitch=-2&time=8",
-  "07-sunset-on-the-coast": "route=loop&s=600&az=262&pitch=2&time=19",
+  "07-sunset-on-the-coast": "route=loop&s=600&az=262&pitch=2&time=sunset&day=81",
+  // Night and weather. "time" is solar time: the sun sets at 18 on day 81.
+  "08-dusk-with-cloud": "route=loop&s=600&az=262&pitch=6&time=18.05&cloud=0.6",
+  "09-earth-shadow-at-dusk": "route=loop&s=600&pitch=-3&time=18.25",
+  "10-night-under-a-full-moon": "route=climb&s=4068&pitch=-5&time=22.5&moon=full",
+  "11-moon-over-the-sea": "route=climb&s=6033&az=215&pitch=-4&time=22.5&moon=full&moonaz=215&moonel=22",
+  "12-night-without-a-moon": "route=loop&s=600&pitch=-3&time=22.5&moon=new",
+  "13-scattered-cloud": "route=climb&s=6033&az=215&pitch=-8&time=13&weather=cloudy",
+  "14-overcast-noon": "route=loop&s=600&pitch=4&time=12.5&weather=overcast",
+  "15-rain-by-day": "route=loop&s=600&pitch=-3&time=14&weather=rain&speed=25",
+  "16-rain-at-night": "route=climb&s=3033&pitch=-3&time=22.5&weather=rain&moon=none&speed=18",
 };
 
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));

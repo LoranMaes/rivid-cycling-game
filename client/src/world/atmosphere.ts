@@ -2,8 +2,12 @@
 //
 // Light from the sun is followed through the air once (single scattering by air molecules and by
 // haze, with ozone taking out some orange), plus a flat allowance for light scattered more than
-// once. The same model exists twice: here, for the light falling on surfaces, and as GLSL
-// (`SKY_BAKE_FRAGMENT`, built from the constants below) for the picture of the sky itself.
+// once. The same model exists twice: as GLSL (`SKY_BAKE_FRAGMENT`, built from the constants
+// below), which draws the picture of the sky the world is lit and hazed by, and here, for the
+// light of the sun and the Moon themselves and for things lit outside the world (preview pages).
+//
+// The world's ambient light is read back from the drawn picture (`harmonicsOfSky`), so clouds,
+// twilight and moonlight reach the ground without a second copy of them here.
 
 export type Rgb = [r: number, g: number, b: number];
 export type Vec3 = [x: number, y: number, z: number];
@@ -44,6 +48,27 @@ export const AIR = {
   lowestLook: 0.035,
   viewSteps: 16,
   lightSteps: 6,
+  /**
+   * A full Moon overhead, as a share of the sun. The true figure is one part in 400,000, far
+   * beyond what a screen or this renderer's numbers can span, and the eye does not see it that
+   * way either: it opens up. So the night is kept within reach of the day, and the finish
+   * (post.ts) opens the exposure the rest of the way.
+   */
+  moonShare: 0.004,
+  /**
+   * Moonlight is sunlight off grey rock and, measured, a little warmer than the sun's. Nobody
+   * sees it so: in the dark the eye's rods take over and the world goes silver-blue. The
+   * renderer's Moon gives the light the eye believes in.
+   */
+  moonTint: [0.86, 0.97, 1.16] as Rgb,
+  /**
+   * At dusk and dawn: the light that reaches a piece of air from the rest of the sky rather than
+   * straight from the sun, as a share of the sun's, when the sun is on the horizon. Only the
+   * drawn sky (the GLSL) has it; it is what turns the sky deep blue after sunset instead of black.
+   */
+  twilight: [0.0005, 0.0007, 0.0008] as Rgb,
+  /** The sky's own light on a moonless night: airglow and the stars too faint to draw. Per unit of `sun`. */
+  nightSky: [0.9e-5, 1.15e-5, 1.75e-5] as Rgb,
 } as const;
 
 /** How much air, haze and ozone a ray passes, from a height and at an angle, over a length. */
@@ -75,11 +100,66 @@ const through = ([rayleigh, mie, ozone]: Vec3): Rgb =>
     Math.exp(-((AIR.rayleigh[c] ?? 0) * rayleigh + AIR.mieExtinction * mie + (AIR.ozone[c] ?? 0) * ozone)),
   ) as Rgb;
 
-/** Light arriving on a surface that faces the sun. */
+/** The sine of the sun's height at which the last of its disc goes under the horizon, and at which all of it is clear. */
+const DISC_GONE = -0.012;
+const DISC_CLEAR = 0.004;
+
+/**
+ * A ray towards the sun that comes down to between these heights on its way is partly in the
+ * Earth's shadow: the sun is half a degree wide, so the edge of the shadow is soft. The upper
+ * figure is below the observer, so that a sun on the horizon still counts as clear.
+ */
+export const SHADOW_EDGE_M = [-500, 200] as const;
+
+const smooth = (from: number, to: number, value: number): number => {
+  const t = Math.min(Math.max((value - from) / (to - from), 0), 1);
+  return t * t * (3 - 2 * t);
+};
+
+/**
+ * Light arriving on a surface that faces the sun. Nothing once the sun has set: what lights the
+ * land then is the sky (see `skyRadiance`), and the Moon.
+ */
 export function sunLight(sun: Vec3): Rgb {
+  const up = smooth(DISC_GONE, DISC_CLEAR, sun[1]);
+  if (up <= 0) return [0, 0, 0];
   const cosUp = Math.max(sun[1], 0.01);
   const t = through(depths(AIR.observerM, cosUp, toTop(AIR.observerM, cosUp), 24));
-  return [AIR.sun[0] * t[0], AIR.sun[1] * t[1], AIR.sun[2] * t[2]];
+  return [AIR.sun[0] * t[0] * up, AIR.sun[1] * t[1] * up, AIR.sun[2] * t[2] * up];
+}
+
+/**
+ * Sunlight arriving at a height above the ground, from a sun that may be below the horizon there:
+ * a cloud two kilometres up is still lit, from underneath and deep red, minutes after the sun
+ * has set for the rider. Nothing where the Earth itself is in the way.
+ */
+export function sunLightAt(sun: Vec3, heightM: number): Rgb {
+  const r0 = AIR.planetRadiusM + heightM;
+  const cosUp = Math.min(Math.max(sun[1], -1), 1);
+  // The lowest the ray comes to the ground on its way out to the sun.
+  const lowestM = cosUp >= 0 ? heightM : r0 * Math.sqrt(1 - cosUp * cosUp) - AIR.planetRadiusM;
+  // The sun is half a degree wide: it goes behind the edge of the Earth over a few hundred metres of that.
+  const clear = smooth(SHADOW_EDGE_M[0], SHADOW_EDGE_M[1], lowestM);
+  if (clear <= 0) return [0, 0, 0];
+  // Steps as long as `sunLight` takes, so that the two agree wherever both apply: the look was
+  // tuned with that sum, coarse as it is.
+  const length = toTop(heightM, cosUp);
+  const steps = Math.max(24, Math.round((24 * length) / toTop(heightM, 0.01)));
+  const t = through(depths(heightM, cosUp, length, steps));
+  return [AIR.sun[0] * t[0] * clear, AIR.sun[1] * t[1] * clear, AIR.sun[2] * t[2] * clear];
+}
+
+/**
+ * Light arriving on a surface that faces the Moon.
+ * @param brightness 1 for a full Moon, less for a part of one (see `moonBrightness` in moon.ts)
+ */
+export function moonLight(moon: Vec3, brightness: number): Rgb {
+  const up = smooth(DISC_GONE, 0.03, moon[1]);
+  if (up <= 0 || brightness <= 0) return [0, 0, 0];
+  const cosUp = Math.max(moon[1], 0.01);
+  const t = through(depths(AIR.observerM, cosUp, toTop(AIR.observerM, cosUp), 24));
+  const share = AIR.moonShare * brightness * up;
+  return [0, 1, 2].map((c) => (AIR.sun[c] ?? 0) * (t[c] ?? 0) * (AIR.moonTint[c] ?? 1) * share) as Rgb;
 }
 
 /** Light arriving from a direction in the sky. Directions below the horizon give the horizon's light. */
@@ -115,10 +195,16 @@ export function skyRadiance(direction: Vec3, sun: Vec3): Rgb {
     passed = [passed[0] + densityR * dt, passed[1] + densityM * dt, passed[2] + densityO * dt];
     // The sun as seen from this point: the cosine of its angle from the local vertical.
     const sunCosUp = ((r0 + t * cosUp) * sun[1] + t * (dir[0] * sun[0] + dir[2] * sun[2])) / r;
+    // After sunset the Earth stands between the sun and the lower air: no light reaches this
+    // point if the ray towards the sun comes down to the ground on its way.
+    const lowestM = sunCosUp >= 0 ? h : r * Math.sqrt(Math.max(1 - sunCosUp * sunCosUp, 0)) - AIR.planetRadiusM;
+    const clear = smooth(SHADOW_EDGE_M[0], SHADOW_EDGE_M[1], lowestM);
+    if (clear <= 0) continue;
     const toSun = depths(h, sunCosUp, toTop(h, sunCosUp), AIR.lightSteps);
     const reach = through([half[0] + toSun[0], half[1] + toSun[1], half[2] + toSun[2]]);
     for (let c = 0; c < 3; c++) {
-      sum[c] = (sum[c] ?? 0) + (reach[c] ?? 0) * ((AIR.rayleigh[c] ?? 0) * densityR * phaseR + AIR.mieScatter * densityM * phaseM) * dt;
+      sum[c] =
+        (sum[c] ?? 0) + (reach[c] ?? 0) * clear * ((AIR.rayleigh[c] ?? 0) * densityR * phaseR + AIR.mieScatter * densityM * phaseM) * dt;
     }
   }
   const lift = cosUp ** AIR.liftCurve;
@@ -177,5 +263,70 @@ export function skyHarmonics(sun: Vec3, samples = 500): Rgb[] {
   const ground = [0, 1, 2].map((c) => (GROUND_ALBEDO * ((direct[c] ?? 0) * sunOnGround + (down[c] ?? 0))) / Math.PI) as Rgb;
   for (const { dir, light } of upper) add(dir, light, weight);
   for (const dir of lower) add(dir, ground, weight);
+  return out;
+}
+
+/** The nine spherical-harmonic weights of a direction, in the order the shaders read them. */
+function harmonicBasis([x, y, z]: Vec3): number[] {
+  return [
+    0.282095,
+    0.488603 * y,
+    0.488603 * z,
+    0.488603 * x,
+    1.092548 * x * y,
+    1.092548 * y * z,
+    0.315392 * (3 * z * z - 1),
+    1.092548 * x * z,
+    0.546274 * (x * x - y * y),
+  ];
+}
+
+/**
+ * The same nine colours as `skyHarmonics`, but worked out from a picture of the sky: the one the
+ * renderer has drawn, clouds, Moon glow and all, read back small. That makes the drawn sky the
+ * only source of the light that falls from it.
+ *
+ * @param pixels the upper half of the sky, `width` by `height`, red, green, blue and one more
+ *   value per pixel. Rows run from the zenith (first) down to the horizon; columns run once round
+ *   the compass, the middle of the picture looking north and bearings growing to the right.
+ * @param direct light arriving on a surface facing the sun or the Moon, whichever lights the land
+ * @param towardsLight unit vector towards it
+ */
+export function harmonicsOfSky(pixels: ArrayLike<number>, width: number, height: number, direct: Rgb, towardsLight: Vec3): Rgb[] {
+  const out: Rgb[] = Array.from({ length: 9 }, () => [0, 0, 0]);
+  const add = (dir: Vec3, light: Rgb, weight: number): void => {
+    harmonicBasis(dir).forEach((b, i) => {
+      const colour = out[i];
+      if (colour) for (let c = 0; c < 3; c++) colour[c] = (colour[c] ?? 0) + (light[c] ?? 0) * b * weight;
+    });
+  };
+  const down: Rgb = [0, 0, 0];
+  const rowAngle = Math.PI / 2 / height;
+  const columnAngle = (2 * Math.PI) / width;
+  for (let row = 0; row < height; row++) {
+    // Each row is a ring of sky; how much sky it holds is exact, not just its middle times its width.
+    const top = Math.PI / 2 - row * rowAngle;
+    const elevation = top - rowAngle / 2;
+    const ring = (Math.sin(top) - Math.sin(top - rowAngle)) * columnAngle;
+    const y = Math.sin(elevation);
+    const flat = Math.cos(elevation);
+    for (let column = 0; column < width; column++) {
+      const azimuth = ((column + 0.5) / width - 0.5) * 2 * Math.PI;
+      const at = (row * width + column) * 4;
+      const light: Rgb = [pixels[at] ?? 0, pixels[at + 1] ?? 0, pixels[at + 2] ?? 0];
+      add([Math.sin(azimuth) * flat, y, -Math.cos(azimuth) * flat], light, ring);
+      for (let c = 0; c < 3; c++) down[c] = (down[c] ?? 0) + (light[c] ?? 0) * y * ring;
+    }
+  }
+  // Below the horizon is the ground, sending back a little of what falls on it.
+  const onGround = Math.max(towardsLight[1], 0);
+  const ground = [0, 1, 2].map((c) => (GROUND_ALBEDO * ((direct[c] ?? 0) * onGround + (down[c] ?? 0))) / Math.PI) as Rgb;
+  const samples = 250;
+  const golden = Math.PI * (3 - Math.sqrt(5));
+  for (let i = 0; i < samples; i++) {
+    const y = -(i + 0.5) / samples;
+    const flat = Math.sqrt(1 - y * y);
+    add([Math.cos(golden * i) * flat, y, Math.sin(golden * i) * flat], ground, (2 * Math.PI) / samples);
+  }
   return out;
 }
