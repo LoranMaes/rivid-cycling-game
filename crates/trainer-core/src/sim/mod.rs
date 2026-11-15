@@ -27,6 +27,8 @@ use trainer::SimTrainer;
 pub const SIM_TRAINER_ID: &str = "sim:trainer";
 pub const SIM_HRM_ID: &str = "sim:hrm";
 pub const SIM_POWER_METER_ID: &str = "sim:powermeter";
+/// The devices simulator mode connects by itself. The power meter is only listed.
+pub const AUTO_CONNECTED: [&str; 2] = [SIM_TRAINER_ID, SIM_HRM_ID];
 
 const STEP: Duration = Duration::from_millis(50);
 /// Indoor Bike Data goes out every 5th step (4 Hz); heart rate and power every 20th (1 Hz).
@@ -130,11 +132,11 @@ impl Inner {
         self.hrm.step(dt, self.trainer.power_w());
         self.power_meter.step(dt, self.trainer.cadence_rpm());
         self.steps += 1;
-        if self.steps % TRAINER_NOTIFY_EVERY == 0 {
+        if self.steps.is_multiple_of(TRAINER_NOTIFY_EVERY) {
             let value = self.trainer.indoor_bike_data();
             self.devices[0].notify(uuids::INDOOR_BIKE_DATA, value);
         }
-        if self.steps % SENSOR_NOTIFY_EVERY == 0 {
+        if self.steps.is_multiple_of(SENSOR_NOTIFY_EVERY) {
             let heart_rate = self.hrm.measurement();
             self.devices[1].notify(uuids::HEART_RATE_MEASUREMENT, heart_rate);
             let power = self.power_meter.measurement(self.trainer.power_w());
@@ -190,6 +192,11 @@ impl SimTransport {
 
     fn lock(&self) -> MutexGuard<'_, Inner> {
         self.inner.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    /// All simulated devices, in scan order.
+    pub fn devices(&self) -> Vec<DeviceInfo> {
+        self.lock().devices.iter().map(|d| d.info.clone()).collect()
     }
 
     /// What the simulated rider does. `None` leaves a value unchanged.

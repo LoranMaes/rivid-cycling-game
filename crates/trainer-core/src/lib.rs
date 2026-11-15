@@ -3,3 +3,5 @@ pub mod gatt;
 pub mod wire;
 pub mod sim;
 pub mod transport;
+pub mod config;
+pub mod hub;
