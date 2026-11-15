@@ -1,10 +1,11 @@
 // A bare viewer for looking at the world from fixed points on the road. Used for screenshots and
 // look development: open /?world&s=300&yaw=-40 to stand 300 m along the road looking 40° left.
 //
-// Parameters: s (metres along the road), yaw and pitch (degrees, relative to the road), az (compass bearing),
+// Parameters: route (loop or climb), s (metres along the road), yaw and pitch (degrees, relative to the road), az (compass bearing),
 // h (eye height in metres), exp (exposure), haze (density multiplier), dpr (pixel ratio).
 
 import * as THREE from "three";
+import { createRoute } from "../ride/route";
 import { loadWorld, WorldMissingError } from "./loadWorld";
 import { createWorldView, DEFAULT_LOOK } from "./scene";
 
@@ -45,15 +46,12 @@ export async function startViewer(root: HTMLElement): Promise<void> {
   look.hazeDensity *= number(params, "haze", 1);
   const view = createWorldView(canvas, data, look);
 
-  const road = data.road;
-  const count = road.length / 3;
-  const spacing = data.info.road.spacingM;
+  const chosen = data.routes.find((entry) => entry.info.id === params.get("route")) ?? data.routes[0];
+  if (!chosen) return;
+  const route = createRoute(chosen.centreline, chosen.info.spacingM, chosen.info.closed);
   const at = (s: number): THREE.Vector3 => {
-    const f = THREE.MathUtils.clamp(s / spacing, 0, count - 1.001);
-    const i = Math.floor(f);
-    const a = new THREE.Vector3(road[i * 3], road[i * 3 + 1], road[i * 3 + 2]);
-    const b = new THREE.Vector3(road[i * 3 + 3], road[i * 3 + 4], road[i * 3 + 5]);
-    return a.lerp(b, f - i);
+    const point = route.at(s);
+    return new THREE.Vector3(point.x, point.y, point.z);
   };
 
   let s = number(params, "s", 120);

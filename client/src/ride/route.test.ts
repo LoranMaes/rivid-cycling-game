@@ -72,4 +72,47 @@ describe("createRoute", () => {
   it("refuses a route with fewer than two points", () => {
     expect(() => createRoute(new Float32Array(3), 1)).toThrow();
   });
+
+  describe("closed in a loop", () => {
+    /** A level circle ridden clockwise seen from above, one sample every metre of its circumference. */
+    function circle(radiusM: number): { samples: Float32Array; spacingM: number } {
+      const count = Math.round(2 * Math.PI * radiusM);
+      const samples = new Float32Array(count * 3);
+      for (let i = 0; i < count; i++) {
+        const angle = (i / count) * 2 * Math.PI;
+        samples.set([radiusM * Math.sin(angle), 0, radiusM * (1 - Math.cos(angle))], i * 3);
+      }
+      return { samples, spacingM: (2 * Math.PI * radiusM) / count };
+    }
+
+    it("is as long as the whole way round, back to its first point", () => {
+      const { samples, spacingM } = circle(50);
+      const route = createRoute(samples, spacingM, true);
+      expect(route.closed).toBe(true);
+      expect(route.length).toBeCloseTo(2 * Math.PI * 50, 6);
+      expect(createRoute(samples, spacingM).closed).toBe(false);
+    });
+
+    it("carries on from the start after the end, and the other way round", () => {
+      const { samples, spacingM } = circle(50);
+      const route = createRoute(samples, spacingM, true);
+      expect(route.at(route.length + 12).x).toBeCloseTo(route.at(12).x, 4);
+      expect(route.at(route.length + 12).z).toBeCloseTo(route.at(12).z, 4);
+      expect(route.at(-12).x).toBeCloseTo(route.at(route.length - 12).x, 4);
+      expect(route.at(3 * route.length + 40).z).toBeCloseTo(route.at(40).z, 3);
+    });
+
+    it("is one smooth bend across the join", () => {
+      const { samples, spacingM } = circle(50);
+      const route = createRoute(samples, spacingM, true);
+      for (const d of [0, 0.4, route.length - 0.4, route.length - 1.5]) {
+        const point = route.at(d);
+        expect(point.curvature).toBeCloseTo(1 / 50, 3);
+        expect(Math.hypot(point.x, point.z - 50)).toBeCloseTo(50, 1); // still on the circle
+        expect(Math.hypot(point.tx, point.tz)).toBeCloseTo(1, 3);
+      }
+      // Heading north-east just before the start, as just after it: no kink.
+      expect(route.at(route.length - 0.2).tx).toBeCloseTo(route.at(0.2).tx, 2);
+    });
+  });
 });

@@ -1,9 +1,14 @@
 // The solid things on the ground: loose rocks, and the painted blocks that edge the road above a drop.
 // Both are placed by the world tool and drawn as instances, so thousands cost a handful of draw calls.
+//
+// There are far more of them along the island's roads than can be drawn at once, and most are too
+// far away to see. They are sorted into cells of ground, and only the cells near the rider are
+// handed to the graphics card, again each time the rider has moved a little.
 
 import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 import { mergeVertices } from "three/addons/utils/BufferGeometryUtils.js";
+import { type Chunked, chunkByCell, chunksNear } from "./chunks";
 import { BLOCK_FRAGMENT, PROP_VERTEX, ROCK_FRAGMENT } from "./shaders";
 
 /** Values per rock and per block in the files written by tools/world/build.py. */
@@ -11,6 +16,13 @@ const ROCK_STRIDE = 8;
 const BLOCK_STRIDE = 4;
 const ROCK_VARIANTS = 3;
 const BLOCK_SIZE_M = { width: 0.42, height: 0.48 };
+/** A rock larger than this gets the finer shape and is drawn from further away. */
+const LARGE_ROCK_M = 0.4;
+/** How far away each kind is still drawn, in metres. Beyond this they are a pixel or two. */
+const REACH_M = { smallRock: 220, largeRock: 480, block: 700 };
+const CELL_M = 64;
+/** The near set is worked out again once the rider has moved this far. */
+const REFRESH_M = 12;
 
 /** Repeatable noise in three dimensions, about -1 to 1. */
 function noise3(x: number, y: number, z: number, seed: number): number {
@@ -61,13 +73,76 @@ function rockGeometry(detail: number, seed: number): THREE.BufferGeometry {
 
 export interface Props {
   meshes: THREE.InstancedMesh[];
+  /** Call every frame with where the camera is; keeps the things near it on the graphics card. */
+  update(x: number, z: number): void;
   dispose(): void;
 }
 
-function seeds(count: number): THREE.InstancedBufferAttribute {
-  const values = new Float32Array(count);
-  for (let i = 0; i < count; i++) values[i] = (Math.sin(i * 12.9898) * 43758.5453) % 1;
-  return new THREE.InstancedBufferAttribute(values, 1);
+/** One kind of thing: its shape, every one of them sorted by cell, and the mesh that draws the near ones. */
+interface Group {
+  mesh: THREE.InstancedMesh;
+  /** A 4x4 matrix and a seed for every member, in the order of `chunked.order`. */
+  matrices: Float32Array;
+  seeds: Float32Array;
+  seedAttribute: THREE.InstancedBufferAttribute;
+  chunked: Chunked;
+  reachM: number;
+}
+
+/** A number from 0 to 1 that stays the same for the same item. */
+const seedOf = (i: number): number => Math.abs((Math.sin(i * 12.9898) * 43758.5453) % 1);
+
+function createGroup(
+  geometry: THREE.BufferGeometry,
+  material: THREE.Material,
+  members: number[],
+  place: (member: number, into: THREE.Matrix4) => void,
+  reachM: number,
+): Group {
+  const matrix = new THREE.Matrix4();
+  const all = new Float32Array(members.length * 16);
+  members.forEach((member, slot) => {
+    place(member, matrix);
+    matrix.toArray(all, slot * 16);
+  });
+  // Each member's position is in the last column of its matrix.
+  const chunked = chunkByCell(members.length, (slot) => all[slot * 16 + 12] ?? 0, (slot) => all[slot * 16 + 14] ?? 0, CELL_M);
+  const matrices = new Float32Array(all.length);
+  const seeds = new Float32Array(members.length);
+  chunked.order.forEach((slot, to) => {
+    matrices.set(all.subarray(slot * 16, slot * 16 + 16), to * 16);
+    seeds[to] = seedOf(members[slot] ?? 0);
+  });
+
+  const seedAttribute = new THREE.InstancedBufferAttribute(new Float32Array(members.length), 1);
+  seedAttribute.setUsage(THREE.DynamicDrawUsage);
+  geometry.setAttribute("aSeed", seedAttribute);
+  const mesh = new THREE.InstancedMesh(geometry, material, members.length);
+  mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  mesh.count = 0;
+  mesh.frustumCulled = false;
+  mesh.matrixAutoUpdate = false;
+  return { mesh, matrices, seeds, seedAttribute, chunked, reachM };
+}
+
+/** Puts the members of the cells near a point at the front of the group's buffers, and draws only those. */
+function showNear(group: Group, x: number, z: number): void {
+  const { mesh, seedAttribute } = group;
+  const into = mesh.instanceMatrix.array as Float32Array;
+  const seedsInto = seedAttribute.array as Float32Array;
+  let shown = 0;
+  for (const chunk of chunksNear(group.chunked, x, z, group.reachM)) {
+    into.set(group.matrices.subarray(chunk.start * 16, (chunk.start + chunk.count) * 16), shown * 16);
+    seedsInto.set(group.seeds.subarray(chunk.start, chunk.start + chunk.count), shown);
+    shown += chunk.count;
+  }
+  mesh.count = shown;
+  mesh.instanceMatrix.clearUpdateRanges();
+  mesh.instanceMatrix.addUpdateRange(0, shown * 16);
+  mesh.instanceMatrix.needsUpdate = true;
+  seedAttribute.clearUpdateRanges();
+  seedAttribute.addUpdateRange(0, shown);
+  seedAttribute.needsUpdate = true;
 }
 
 /**
@@ -80,15 +155,21 @@ export function createProps(
   blocks: Float32Array,
   uniforms: Record<string, THREE.IUniform>,
 ): Props {
-  const meshes: THREE.InstancedMesh[] = [];
-  const matrix = new THREE.Matrix4();
+  const groups: Group[] = [];
   const rotation = new THREE.Quaternion();
   const euler = new THREE.Euler();
+  const position = new THREE.Vector3();
+  const scale = new THREE.Vector3();
 
   // --- rocks: small ones are simple, big ones get more faces
   const rockMaterial = new THREE.ShaderMaterial({ uniforms, vertexShader: PROP_VERTEX, fragmentShader: ROCK_FRAGMENT });
   const rockCount = Math.floor(rocks.length / ROCK_STRIDE);
-  const isLarge = (i: number): boolean => (rocks[i * ROCK_STRIDE + 3] ?? 0) > 0.4;
+  const isLarge = (i: number): boolean => (rocks[i * ROCK_STRIDE + 3] ?? 0) > LARGE_ROCK_M;
+  const placeRock = (i: number, into: THREE.Matrix4): void => {
+    const [x = 0, y = 0, z = 0, size = 0.2, turn = 0, squash = 0.7, , tilt = 0] = rocks.subarray(i * ROCK_STRIDE, (i + 1) * ROCK_STRIDE);
+    rotation.setFromEuler(euler.set(tilt, turn, tilt * 0.6, "YXZ"));
+    into.compose(position.set(x, y, z), rotation, scale.set(size, size * squash, size * (0.8 + squash * 0.35)));
+  };
   for (let variant = 0; variant < ROCK_VARIANTS; variant++) {
     for (const large of [false, true]) {
       const members: number[] = [];
@@ -97,17 +178,7 @@ export function createProps(
       }
       if (members.length === 0) continue;
       const geometry = rockGeometry(large ? 2 : 1, variant * 17 + (large ? 5 : 0));
-      geometry.setAttribute("aSeed", seeds(members.length));
-      const mesh = new THREE.InstancedMesh(geometry, rockMaterial, members.length);
-      members.forEach((i, slot) => {
-        const [x = 0, y = 0, z = 0, size = 0.2, turn = 0, squash = 0.7, , tilt = 0] = rocks.subarray(i * ROCK_STRIDE, (i + 1) * ROCK_STRIDE);
-        rotation.setFromEuler(euler.set(tilt, turn, tilt * 0.6, "YXZ"));
-        matrix.compose(new THREE.Vector3(x, y, z), rotation, new THREE.Vector3(size, size * squash, size * (0.8 + squash * 0.35)));
-        mesh.setMatrixAt(slot, matrix);
-      });
-      mesh.instanceMatrix.needsUpdate = true;
-      mesh.frustumCulled = false;
-      meshes.push(mesh);
+      groups.push(createGroup(geometry, rockMaterial, members, placeRock, large ? REACH_M.largeRock : REACH_M.smallRock));
     }
   }
 
@@ -115,27 +186,28 @@ export function createProps(
   const blockCount = Math.floor(blocks.length / BLOCK_STRIDE);
   if (blockCount > 0) {
     const geometry = new RoundedBoxGeometry(BLOCK_SIZE_M.width, BLOCK_SIZE_M.height, BLOCK_SIZE_M.width, 3, 0.035);
-    geometry.setAttribute("aSeed", seeds(blockCount));
     const material = new THREE.ShaderMaterial({ uniforms, vertexShader: PROP_VERTEX, fragmentShader: BLOCK_FRAGMENT });
-    const mesh = new THREE.InstancedMesh(geometry, material, blockCount);
-    for (let i = 0; i < blockCount; i++) {
+    const placeBlock = (i: number, into: THREE.Matrix4): void => {
       const [x = 0, y = 0, z = 0, heading = 0] = blocks.subarray(i * BLOCK_STRIDE, (i + 1) * BLOCK_STRIDE);
       // Never quite square to the road or quite upright: they get knocked.
       const knock = Math.sin(i * 7.3) * 0.05;
       rotation.setFromEuler(euler.set(knock, -heading + knock, knock * 0.5, "YXZ"));
-      matrix.compose(new THREE.Vector3(x, y + BLOCK_SIZE_M.height / 2 - 0.03, z), rotation, new THREE.Vector3(1, 1, 1));
-      mesh.setMatrixAt(i, matrix);
-    }
-    mesh.instanceMatrix.needsUpdate = true;
-    mesh.frustumCulled = false;
-    meshes.push(mesh);
+      into.compose(position.set(x, y + BLOCK_SIZE_M.height / 2 - 0.03, z), rotation, scale.set(1, 1, 1));
+    };
+    groups.push(createGroup(geometry, material, Array.from({ length: blockCount }, (_, i) => i), placeBlock, REACH_M.block));
   }
 
+  let shownAt: { x: number; z: number } | null = null;
   return {
-    meshes,
+    meshes: groups.map((group) => group.mesh),
+    update(x, z) {
+      if (shownAt && Math.hypot(x - shownAt.x, z - shownAt.z) < REFRESH_M) return;
+      shownAt = { x, z };
+      for (const group of groups) showNear(group, x, z);
+    },
     dispose() {
       const materials = new Set<THREE.Material>();
-      for (const mesh of meshes) {
+      for (const { mesh } of groups) {
         mesh.geometry.dispose();
         materials.add(mesh.material as THREE.Material);
         mesh.dispose();

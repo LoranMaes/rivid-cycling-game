@@ -1,7 +1,7 @@
 // Captures the world from fixed viewpoints with headless Chrome, on this machine's GPU.
 //
 //   pnpm --filter client shots                 all named viewpoints into docs/look/
-//   node scripts/screenshot.mjs out.png "s=200&yaw=-70"     one custom view
+//   node scripts/screenshot.mjs out.png "route=climb&s=200&yaw=-70"     one custom view
 //
 // The dev server must be running (pnpm dev or pnpm dev:sim).
 
@@ -18,12 +18,12 @@ const HEIGHT = Number(process.env.SHOT_HEIGHT ?? 1080);
 
 /** Viewpoints for the look review: name -> viewer parameters. */
 export const VIEWPOINTS = {
-  "01-along-the-road": "s=140&yaw=0&pitch=-3",
-  "02-out-to-sea": "s=300&az=205&pitch=-7",
-  "03-towards-the-hairpin": "s=470&yaw=0&pitch=-4",
-  "04-hairpin": "s=512&yaw=35&pitch=-5",
-  "05-upper-leg": "s=700&yaw=0&pitch=-3",
-  "06-cones-and-coast": "s=620&az=170&pitch=-6",
+  "01-coastal-loop": "route=loop&s=600&pitch=-3",
+  "02-junction": "route=loop&s=6660&pitch=-5",
+  "03-climbing": "route=climb&s=3000&pitch=-3",
+  "04-hairpin": "route=climb&s=4035&pitch=-5",
+  "05-out-to-sea": "route=climb&s=6000&az=215&pitch=-8",
+  "06-crater-rim": "route=climb&s=8440&pitch=-2",
 };
 
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
@@ -129,7 +129,7 @@ async function capture(shots) {
 
 const [out, query] = process.argv.slice(2);
 if (out) {
-  await capture([[resolve(out), query ?? VIEWPOINTS["01-along-the-road"]]]);
+  await capture([[resolve(out), query ?? VIEWPOINTS["01-coastal-loop"]]]);
 } else {
   const folder = resolve(import.meta.dirname, "../../docs/look");
   await capture(Object.entries(VIEWPOINTS).map(([name, view]) => [join(folder, `${name}.png`), view]));

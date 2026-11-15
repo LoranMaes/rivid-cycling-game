@@ -18,9 +18,14 @@ export interface RoutePoint {
 }
 
 export interface Route {
-  /** Metres from the first sample to the last. */
+  /** Metres from the first sample to the last; for a loop, all the way round to the first again. */
   readonly length: number;
-  /** The road at a distance from its start. Distances beyond either end give the end. */
+  /** A loop: the last sample leads back to the first. */
+  readonly closed: boolean;
+  /**
+   * The road at a distance from its start. Beyond either end an open road gives its end; a loop
+   * carries on round.
+   */
   at(distanceM: number): RoutePoint;
 }
 
@@ -29,18 +34,23 @@ const lerp = (a: number, b: number, t: number): number => a + (b - a) * t;
 /**
  * @param samples x, y, z per point (x east, y up, z south), evenly spaced
  * @param spacingM metres between neighbouring points
+ * @param closed the road is a loop: the last point is one spacing short of the first
  */
-export function createRoute(samples: Float32Array, spacingM: number): Route {
+export function createRoute(samples: Float32Array, spacingM: number, closed = false): Route {
   const count = Math.floor(samples.length / 3);
   if (count < 2) throw new Error("a route needs at least two points");
   const last = count - 1;
-  const coordinate = (i: number, axis: 0 | 1 | 2): number => samples[Math.min(Math.max(i, 0), last) * 3 + axis] ?? 0;
+  /** The sample a number refers to: round the loop, or held at the ends of an open road. */
+  const sampleAt = closed
+    ? (i: number): number => ((i % count) + count) % count
+    : (i: number): number => Math.min(Math.max(i, 0), last);
+  const coordinate = (i: number, axis: 0 | 1 | 2): number => samples[sampleAt(i) * 3 + axis] ?? 0;
 
   const tangent = new Float32Array(count * 3);
   const grade = new Float32Array(count);
   const heading = new Float64Array(count);
   for (let i = 0; i < count; i++) {
-    // Across the two neighbours; one-sided at the ends.
+    // Across the two neighbours; one-sided at the ends of an open road.
     const dx = coordinate(i + 1, 0) - coordinate(i - 1, 0);
     const dy = coordinate(i + 1, 1) - coordinate(i - 1, 1);
     const dz = coordinate(i + 1, 2) - coordinate(i - 1, 2);
@@ -52,21 +62,25 @@ export function createRoute(samples: Float32Array, spacingM: number): Route {
   }
   const turn = new Float32Array(count);
   for (let i = 0; i < count; i++) {
-    const before = Math.max(i - 1, 0);
-    const after = Math.min(i + 1, last);
+    const before = sampleAt(i - 1);
+    const after = sampleAt(i + 1);
     let change = (heading[after] ?? 0) - (heading[before] ?? 0);
     change = Math.atan2(Math.sin(change), Math.cos(change)); // the short way round
-    turn[i] = change / ((after - before) * spacingM);
+    const steps = closed ? 2 : after - before;
+    turn[i] = change / (steps * spacingM);
   }
 
   return {
-    length: last * spacingM,
+    length: (closed ? count : last) * spacingM,
+    closed,
     at(distanceM) {
-      const position = Number.isFinite(distanceM) ? Math.min(Math.max(distanceM / spacingM, 0), last) : 0;
-      const i = Math.min(Math.floor(position), last - 1);
+      const steps = Number.isFinite(distanceM) ? distanceM / spacingM : 0;
+      const position = closed ? ((steps % count) + count) % count : Math.min(Math.max(steps, 0), last);
+      const i = Math.min(Math.floor(position), closed ? last : last - 1);
+      const j = sampleAt(i + 1);
       const t = position - i;
       const component = (array: Float32Array, axis: number): number =>
-        lerp(array[i * 3 + axis] ?? 0, array[(i + 1) * 3 + axis] ?? 0, t);
+        lerp(array[i * 3 + axis] ?? 0, array[j * 3 + axis] ?? 0, t);
       let tx = component(tangent, 0);
       let ty = component(tangent, 1);
       let tz = component(tangent, 2);
@@ -74,7 +88,7 @@ export function createRoute(samples: Float32Array, spacingM: number): Route {
       tx /= size;
       ty /= size;
       tz /= size;
-      const turning = lerp(turn[i] ?? 0, turn[i + 1] ?? 0, t);
+      const turning = lerp(turn[i] ?? 0, turn[j] ?? 0, t);
       return {
         x: component(samples, 0),
         y: component(samples, 1),
@@ -82,7 +96,7 @@ export function createRoute(samples: Float32Array, spacingM: number): Route {
         tx,
         ty,
         tz,
-        gradePct: lerp(grade[i] ?? 0, grade[i + 1] ?? 0, t),
+        gradePct: lerp(grade[i] ?? 0, grade[j] ?? 0, t),
         turn: turning,
         curvature: Math.abs(turning),
       };

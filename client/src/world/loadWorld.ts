@@ -4,6 +4,23 @@
 import * as THREE from "three";
 import { HDRLoader } from "three/addons/loaders/HDRLoader.js";
 
+/** The version of world.json this client reads. Older worlds must be rebuilt. */
+export const WORLD_VERSION = 2;
+
+/** One road to ride, as listed in world.json. */
+export interface RouteInfo {
+  id: string;
+  name: string;
+  /** A loop: the last point leads back to the first. */
+  closed: boolean;
+  centreline: string;
+  pointCount: number;
+  spacingM: number;
+  lengthM: number;
+  /** Where this road leaves another one. */
+  startsAt?: { route: string; distanceM: number };
+}
+
 /** client/public/world/world.json */
 export interface WorldInfo {
   version: number;
@@ -17,7 +34,8 @@ export interface WorldInfo {
     vertexCount: number;
     triangleCount: number;
   };
-  road: { centreline: string; pointCount: number; spacingM: number; halfWidthM: number; shoulderM: number };
+  routes: RouteInfo[];
+  road: { halfWidthM: number; shoulderM: number };
   props?: { rocks: string; rockCount: number; blocks: string; blockCount: number };
   sun: { azimuthDeg: number; elevationDeg: number; direction: [number, number, number] };
   seaLevelM: number;
@@ -43,8 +61,8 @@ export interface WorldData {
   info: WorldInfo;
   sky: SkyInfo;
   terrain: { positions: Float32Array; normals: Float32Array; roadDistance: Float32Array; indices: Uint32Array };
-  /** Road centreline: x, y, z per point, evenly spaced. */
-  road: Float32Array;
+  /** The roads. `centreline` is x, y, z per point, evenly spaced. */
+  routes: { info: RouteInfo; centreline: Float32Array }[];
   /** Loose rocks and edge blocks, as written by the world tool. Empty for an older world. */
   rocks: Float32Array;
   blocks: Float32Array;
@@ -71,7 +89,16 @@ export class WorldMissingError extends Error {
 
 export type Progress = (done: number, total: number) => void;
 
-async function get(url: string): Promise<Response> {
+/** Reads world.json, refusing a world built by an older version of the tool. */
+export async function loadWorldInfo(): Promise<WorldInfo> {
+  const info = (await (await get("/world/world.json")).json()) as WorldInfo;
+  if (info.version !== WORLD_VERSION || !Array.isArray(info.routes) || info.routes.length === 0) {
+    throw new WorldMissingError("An up-to-date world");
+  }
+  return info;
+}
+
+export async function get(url: string): Promise<Response> {
   const response = await fetch(url);
   // The dev server answers unknown paths with the app's HTML page, so check the type as well.
   if (!response.ok || response.headers.get("content-type")?.includes("text/html")) {
@@ -127,7 +154,7 @@ async function image(url: string, options: { colour: boolean; repeat: boolean })
 }
 
 export async function loadWorld(onProgress: Progress = () => {}): Promise<WorldData> {
-  const info = (await (await get("/world/world.json")).json()) as WorldInfo;
+  const info = await loadWorldInfo();
   const sky = (await (await get("/assets/sky/sky.json")).json()) as SkyInfo;
 
   let done = 0;
@@ -148,14 +175,14 @@ export async function loadWorld(onProgress: Progress = () => {}): Promise<WorldD
     Promise.all(GROUND_LAYERS.map((name) => track(pixels(material(name, map)))));
 
   const empty = Promise.resolve(new ArrayBuffer(0));
-  const [positions, normals, roadDistance, indices, road, rocks, blocks] = await Promise.all([
+  const [positions, normals, roadDistance, indices, rocks, blocks, ...centrelines] = await Promise.all([
     buffer(info.terrain.positions),
     buffer(info.terrain.normals),
     buffer(info.terrain.roadDistance),
     buffer(info.terrain.indices),
-    buffer(info.road.centreline),
     info.props ? buffer(info.props.rocks) : empty,
     info.props ? buffer(info.props.blocks) : empty,
+    ...info.routes.map((route) => buffer(route.centreline)),
   ]);
 
   const [light, ground, skyTexture, albedo, normal, arh, asphaltAlbedo, asphaltNormal, asphaltArh] =
@@ -189,7 +216,7 @@ export async function loadWorld(onProgress: Progress = () => {}): Promise<WorldD
       roadDistance: new Float32Array(roadDistance),
       indices: new Uint32Array(indices),
     },
-    road: new Float32Array(road),
+    routes: info.routes.map((route, i) => ({ info: route, centreline: new Float32Array(centrelines[i] ?? new ArrayBuffer(0)) })),
     rocks: new Float32Array(rocks),
     blocks: new Float32Array(blocks),
     textures: {

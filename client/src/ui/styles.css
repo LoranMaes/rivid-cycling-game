@@ -82,6 +82,14 @@ select, input[type="number"] { background: var(--deep); border: 1px solid var(--
 .route-profile { width: 100%; height: clamp(44px, 7vh, 78px); display: block; }
 .route-profile polygon { fill: rgba(242, 236, 223, 0.16); }
 .route-profile polyline { fill: none; stroke: var(--sulphur); stroke-width: 2.5; vector-effect: non-scaling-stroke; stroke-linejoin: round; }
+.route-choice { display: flex; flex-wrap: wrap; gap: 10px; }
+.route-choice button {
+  display: grid; gap: 1px; text-align: left; padding: 10px 18px 11px; border-radius: 10px; cursor: pointer;
+  background: rgba(14, 31, 43, 0.5); border: 1.5px solid var(--line); color: var(--paper-dim); font-size: 15px;
+}
+.route-choice button b { color: var(--paper); font-size: 18px; font-weight: 650; }
+.route-choice button:hover { background: rgba(14, 31, 43, 0.72); }
+.route-choice button[aria-checked="true"] { border-color: var(--sulphur); background: rgba(14, 31, 43, 0.8); }
 .home-actions { display: flex; align-items: center; gap: 22px; margin-top: 6px; }
 .home-problem { padding: 14px 18px; border-left: 4px solid var(--picon); background: rgba(14, 31, 43, 0.72); max-width: 34em; }
 .home-ready {

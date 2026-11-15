@@ -95,9 +95,10 @@ try {
   const key = (code) => `window.dispatchEvent(new KeyboardEvent("keydown", { code: ${JSON.stringify(code)} }))`;
   const slide = (label, value) =>
     `(() => { const s = document.querySelector('input[aria-label=${JSON.stringify(label)}]'); s.value = ${value}; s.dispatchEvent(new Event("input", { bubbles: true })); return true; })()`;
-  /** Opens the ride at a point on the road and lets it run for a while. */
-  const ride = async (startM, seconds) => {
-    await open(`?ride&s=${startM}`);
+  const routeChoice = (name) => `[...document.querySelectorAll('[role="radio"]')].find((b) => b.textContent.includes(${JSON.stringify(name)}))`;
+  /** Opens the ride at a point on a route and lets it run for a while. */
+  const ride = async (route, startM, seconds) => {
+    await open(`?ride&route=${route}&s=${startM}`);
     await until("window.worldReady === true");
     await sleep(seconds * 1000);
   };
@@ -140,6 +141,11 @@ try {
   await run(`${button("Back")}.click()`);
   await until(`!!${button("Start riding")}`);
 
+  // Choosing the route: the loop by the sea is first; pick the climb.
+  await run(`${routeChoice("Volcano climb")}.click()`);
+  await sleep(400);
+  await shot("05b-route-chosen");
+
   // 5. Starting the ride: the world loads.
   await run(`${button("Start riding")}.click()`);
   await sleep(250);
@@ -148,16 +154,16 @@ try {
   await sleep(7000);
   await shot("07-riding-the-first-metres");
 
-  // 6. Along the stretch.
-  await ride(300, 12);
-  await shot("08-lower-leg");
-  await ride(498, 7);
+  // 6. Around the island.
+  await ride("loop", 600, 12);
+  await shot("08-coastal-loop");
+  await ride("climb", 4020, 7);
   await shot("09-hairpin");
-  await ride(760, 12);
-  await shot("10-upper-leg");
-  // Starting near the top: the rider reaches the end, turns round and descends.
-  await ride(1010, 24);
-  await shot("11-descending");
+  await ride("climb", 5960, 12);
+  await shot("10-high-on-the-climb");
+  // Starting near the top: the rider reaches the crater rim, turns round and starts down.
+  await ride("climb", 8380, 26);
+  await shot("11-crater-rim");
 
   // 7. Leaving the ride: its totals, and the file for Garmin Connect or Strava.
   await run(key("Escape"));

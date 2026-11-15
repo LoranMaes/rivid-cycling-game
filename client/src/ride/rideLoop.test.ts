@@ -155,4 +155,41 @@ describe("ride", () => {
     run(ride, 2, 1 / 60, 250);
     expect(ride.state.gradePct).toBeCloseTo(-5, 1);
   });
+
+  describe("on a loop", () => {
+    /** A level circle 100 m round. */
+    function loop(): Route {
+      const count = 100;
+      const radius = count / (2 * Math.PI);
+      const samples = new Float32Array(count * 3);
+      for (let i = 0; i < count; i++) {
+        const angle = (i / count) * 2 * Math.PI;
+        samples.set([radius * Math.sin(angle), 0, radius * (1 - Math.cos(angle))], i * 3);
+      }
+      return createRoute(samples, 1, true);
+    }
+
+    it("keeps going round instead of turning back", () => {
+      const ride = createRide(loop(), params);
+      run(ride, 60, 1 / 60, 200);
+      expect(ride.state.riddenM).toBeGreaterThan(150);
+      expect(ride.state.direction).toBe(1);
+      expect(ride.state.speedMps).toBeGreaterThan(3);
+      expect(ride.state.distanceM).toBeGreaterThanOrEqual(0);
+      expect(ride.state.distanceM).toBeLessThan(100);
+      expect(ride.state.lap).toBe(Math.floor(ride.state.riddenM / 100));
+      expect(ride.state.distanceM).toBeCloseTo(ride.state.riddenM % 100, 6);
+    });
+  });
+
+  it("counts every metre ridden, out and back", () => {
+    const ride = createRide(straight(60, 0), params);
+    // Long enough to reach the far end and start back, not long enough to get home.
+    while (ride.state.direction === 1) ride.advance(1 / 60, 250);
+    run(ride, 4, 1 / 60, 250);
+    expect(ride.state.direction).toBe(-1);
+    expect(ride.state.riddenM).toBeGreaterThan(60);
+    expect(ride.state.riddenM).toBeCloseTo(60 + (60 - ride.state.distanceM), 6);
+    expect(ride.state.lap).toBe(0);
+  });
 });

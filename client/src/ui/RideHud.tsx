@@ -1,4 +1,4 @@
-import type { ElevationProfile, OutlinePoint } from "../ride/profile";
+import { type ElevationProfile, MIN_PROFILE_RANGE_M, type OutlinePoint } from "../ride/profile";
 import { HISTORY_SECONDS, type HistoryPoint, type RideStatsSnapshot } from "../ride/stats";
 
 export const PROFILE_WIDTH = 520;
@@ -24,6 +24,10 @@ export interface RideHudProps {
   elapsedS: number;
   routeLengthM: number;
   routeName: string;
+  /** The route is a loop: there is no top or bottom, only the lap. */
+  loop: boolean;
+  /** Laps of a loop completed so far. */
+  lap: number;
   /** The rider's own weight, for watts per kilogram. */
   riderKg: number;
   stats: RideStatsSnapshot;
@@ -108,7 +112,7 @@ function Trace({ history }: { history: HistoryPoint[] }) {
 }
 
 function Profile({ profile, distanceM, routeLengthM }: Pick<RideHudProps, "profile" | "distanceM" | "routeLengthM">) {
-  const range = Math.max(profile.maxM - profile.minM, 1);
+  const range = Math.max(profile.maxM - profile.minM, MIN_PROFILE_RANGE_M);
   const x = (d: number): number => (d / routeLengthM) * PROFILE_WIDTH;
   const y = (elevation: number): number => PROFILE_HEIGHT - 6 - ((elevation - profile.minM) / range) * (PROFILE_HEIGHT - 16);
   const points = profile.points;
@@ -192,7 +196,8 @@ export function RideHud(props: RideHudProps) {
             <b data-testid="hud-route">{props.routeName}</b>
             <span data-testid="hud-elevation">{props.elevationM.toFixed(0)} m</span>
             <span data-testid="hud-remaining">
-              {(remainingM / 1000).toFixed(2)} km to the {props.direction === 1 ? "top" : "bottom"}
+              {(remainingM / 1000).toFixed(2)} km{" "}
+              {props.loop ? `left of lap ${props.lap + 1}` : `to the ${props.direction === 1 ? "top" : "bottom"}`}
             </span>
           </p>
         </div>

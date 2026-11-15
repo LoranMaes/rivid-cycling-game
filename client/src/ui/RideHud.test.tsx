@@ -30,6 +30,8 @@ function props(change: Partial<RideHudProps> = {}): RideHudProps {
     elapsedS: 754,
     routeLengthM: route.length,
     routeName: "Rim road",
+    loop: false,
+    lap: 0,
     riderKg: 75,
     stats: { riddenM: 1250, climbedM: 62.4, averagePowerW: 205.6, history: history(60) },
     profile: elevationProfile(route, 101),
@@ -95,11 +97,35 @@ describe("RideHud", () => {
     expect(text("hud-remaining")).toBe("0.25 km to the bottom");
   });
 
+  it("on a loop, says how much of the lap is left and which lap it is", () => {
+    render(<RideHud {...props({ loop: true, lap: 0, distanceM: 250 })} />);
+    expect(text("hud-remaining")).toBe("0.75 km left of lap 1");
+    cleanup();
+    render(<RideHud {...props({ loop: true, lap: 2, distanceM: 900 })} />);
+    expect(text("hud-remaining")).toBe("0.10 km left of lap 3");
+  });
+
   it("colours the profile by how steep each part is", () => {
     render(<RideHud {...props()} />);
     const segments = screen.getAllByTestId("profile-segment");
     expect(segments).toHaveLength(100);
     expect(segments[40]?.getAttribute("fill")).toBe(gradeColour(5));
+  });
+
+  it("draws a nearly level route as nearly level, not as a mountain", () => {
+    // A kilometre that rises only 8 m: its profile should stay in the lower part of the graph.
+    const samples = new Float32Array(1001 * 3);
+    for (let i = 0; i <= 1000; i++) samples.set([i, 20 + i * 0.008, 0], i * 3);
+    const gentle = createRoute(samples, 1);
+    render(<RideHud {...props({ profile: elevationProfile(gentle, 101), outline: routeOutline(gentle, 101) })} />);
+    const svg = screen.getByRole("img", { name: /Elevation profile/ });
+    const height = Number(svg.getAttribute("viewBox")?.split(" ")[3]);
+    const tops = screen
+      .getAllByTestId("profile-segment")
+      .flatMap((segment) => (segment.getAttribute("points") ?? "").split(" ").slice(0, 2))
+      .map((point) => Number(point.split(",")[1]));
+    // y grows downwards: the highest point of the line is the smallest y.
+    expect(Math.min(...tops)).toBeGreaterThan(height * 0.7);
   });
 
   it("puts the rider on the map", () => {

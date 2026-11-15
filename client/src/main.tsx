@@ -17,5 +17,5 @@ if (new URLSearchParams(location.search).has("world")) {
 } else {
   const params = new URLSearchParams(location.search);
   const start = params.has("ride") ? "ride" : params.has("devices") ? "devices" : "home";
-  render(<App link={link} start={start} startAtM={Number(params.get("s")) || 0} />, root);
+  render(<App link={link} start={start} startAtM={Number(params.get("s")) || 0} routeId={params.get("route")} />, root);
 }

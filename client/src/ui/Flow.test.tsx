@@ -15,7 +15,7 @@ const route = (() => {
   for (let i = 0; i <= 1000; i++) samples.set([i, 400 + i * 0.06, 0], i * 3);
   return createRoute(samples, 1);
 })();
-const loadSummary = () => Promise.resolve(summariseRoute(route, "Rim road"));
+const loadSummaries = () => Promise.resolve([summariseRoute(route, "climb", "Volcano climb")]);
 const settle = (): Promise<void> => act(async () => {});
 
 function memoryStore(initial: Profile = DEFAULT_PROFILE): ProfileStore & { saved: Profile[] } {
@@ -65,7 +65,7 @@ const Ride = ({ onExit, profile }: RideViewProps) => (
 describe("profile", () => {
   it("shows the rider on the start screen and lets them change their numbers", async () => {
     const store = memoryStore({ ...DEFAULT_PROFILE, name: "Loran", riderKg: 72 });
-    render(<App link={createFakeLink()} loadSummary={loadSummary} profileStore={store} />);
+    render(<App link={createFakeLink()} loadSummaries={loadSummaries} profileStore={store} />);
     await settle();
     fireEvent.click(screen.getByRole("button", { name: "Loran, 72 kg" }));
     expect(screen.getByRole("heading", { name: "Your profile" })).toBeTruthy();
@@ -78,14 +78,14 @@ describe("profile", () => {
   });
 
   it("invites a rider without a profile to set one up", async () => {
-    render(<App link={createFakeLink()} loadSummary={loadSummary} profileStore={memoryStore()} />);
+    render(<App link={createFakeLink()} loadSummaries={loadSummaries} profileStore={memoryStore()} />);
     await settle();
     expect(screen.getByRole("button", { name: "Set up your profile" })).toBeTruthy();
   });
 
   it("keeps out-of-range entries within limits and Back discards changes", async () => {
     const store = memoryStore();
-    render(<App link={createFakeLink()} loadSummary={loadSummary} profileStore={store} />);
+    render(<App link={createFakeLink()} loadSummaries={loadSummaries} profileStore={store} />);
     await settle();
     fireEvent.click(screen.getByRole("button", { name: "Set up your profile" }));
     fireEvent.input(screen.getByRole("spinbutton", { name: "Your weight (kg)" }), { target: { value: "900" } });
@@ -100,7 +100,7 @@ describe("profile", () => {
 
   it("rides with the profile's weights", async () => {
     const store = memoryStore({ ...DEFAULT_PROFILE, riderKg: 70, bikeKg: 7.5 });
-    render(<App link={createFakeLink()} loadSummary={loadSummary} profileStore={store} Ride={Ride} />);
+    render(<App link={createFakeLink()} loadSummaries={loadSummaries} profileStore={store} Ride={Ride} />);
     await settle();
     fireEvent.click(screen.getByRole("button", { name: "Start riding" }));
     expect(screen.getByTestId("ride-mass").textContent).toBe("77.5");
@@ -109,7 +109,7 @@ describe("profile", () => {
 
 describe("end of a ride", () => {
   async function finishRide(saveFile = vi.fn()) {
-    render(<App link={createFakeLink()} loadSummary={loadSummary} profileStore={memoryStore()} Ride={Ride} saveFile={saveFile} />);
+    render(<App link={createFakeLink()} loadSummaries={loadSummaries} profileStore={memoryStore()} Ride={Ride} saveFile={saveFile} />);
     await settle();
     fireEvent.click(screen.getByRole("button", { name: "Start riding" }));
     fireEvent.click(screen.getByRole("button", { name: "finish" }));
@@ -146,7 +146,7 @@ describe("end of a ride", () => {
   });
 
   it("skips the summary for a ride abandoned at once", async () => {
-    render(<App link={createFakeLink()} loadSummary={loadSummary} profileStore={memoryStore()} Ride={Ride} />);
+    render(<App link={createFakeLink()} loadSummaries={loadSummaries} profileStore={memoryStore()} Ride={Ride} />);
     await settle();
     fireEvent.click(screen.getByRole("button", { name: "Start riding" }));
     fireEvent.click(screen.getByRole("button", { name: "abandon" }));
@@ -160,7 +160,7 @@ describe("end of a ride", () => {
         finish
       </button>
     );
-    render(<App link={createFakeLink()} loadSummary={loadSummary} profileStore={memoryStore()} Ride={NoSensors} />);
+    render(<App link={createFakeLink()} loadSummaries={loadSummaries} profileStore={memoryStore()} Ride={NoSensors} />);
     await settle();
     fireEvent.click(screen.getByRole("button", { name: "Start riding" }));
     fireEvent.click(screen.getByRole("button", { name: "finish" }));

@@ -4,6 +4,7 @@ import * as THREE from "three";
 import type { WorldData } from "./loadWorld";
 import { createFinish } from "./post";
 import { createProps } from "./props";
+import { tileTriangles } from "./tiles";
 import {
   ROAD_FRAGMENT,
   ROAD_VERTEX,
@@ -99,9 +100,13 @@ export interface WorldView {
   dispose(): void;
 }
 
-/** A strip of asphalt along the centreline, with what the road shader needs at each vertex. */
-function buildRoadGeometry(centre: Float32Array, halfWidth: number, spacing: number): THREE.BufferGeometry {
-  const count = centre.length / 3;
+/**
+ * A strip of asphalt along the centreline, with what the road shader needs at each vertex.
+ * A loop gets one more row of vertices, on top of the first, to close it.
+ */
+function buildRoadGeometry(centre: Float32Array, halfWidth: number, spacing: number, closed: boolean): THREE.BufferGeometry {
+  const points = Math.floor(centre.length / 3);
+  const count = closed ? points + 1 : points;
   const edge = halfWidth + ROAD_EDGE_MARGIN_M;
   const offsets = [-edge, -halfWidth * 0.5, 0, halfWidth * 0.5, edge];
   const across = offsets.length;
@@ -109,12 +114,15 @@ function buildRoadGeometry(centre: Float32Array, halfWidth: number, spacing: num
   const normal = new Float32Array(count * across * 3);
   const along = new Float32Array(count * across * 3);
   const uv = new Float32Array(count * across * 2);
-  const point = (i: number): THREE.Vector3 => new THREE.Vector3(centre[i * 3], centre[i * 3 + 1], centre[i * 3 + 2]);
+  const point = (i: number): THREE.Vector3 => {
+    const k = closed ? ((i % points) + points) % points : Math.min(Math.max(i, 0), points - 1);
+    return new THREE.Vector3(centre[k * 3], centre[k * 3 + 1], centre[k * 3 + 2]);
+  };
   const up = new THREE.Vector3(0, 1, 0);
 
   for (let i = 0; i < count; i++) {
     const here = point(i);
-    const tangent = point(Math.min(i + 1, count - 1)).sub(point(Math.max(i - 1, 0))).normalize();
+    const tangent = point(i + 1).sub(point(i - 1)).normalize();
     const side = new THREE.Vector3().crossVectors(up, tangent).normalize();
     const surface = new THREE.Vector3().crossVectors(tangent, side).normalize();
     offsets.forEach((offset, j) => {
@@ -213,15 +221,16 @@ export function createWorldView(canvas: HTMLCanvasElement, data: WorldData, look
   seaMesh.renderOrder = -1;
   scene.add(seaMesh);
 
-  // --- terrain
-  const terrainGeometry = new THREE.BufferGeometry();
-  terrainGeometry.setAttribute("position", new THREE.BufferAttribute(data.terrain.positions, 3));
-  terrainGeometry.setAttribute("normal", new THREE.BufferAttribute(data.terrain.normals, 3));
-  terrainGeometry.setAttribute("aRoad", new THREE.BufferAttribute(data.terrain.roadDistance, 1));
-  terrainGeometry.setIndex(new THREE.BufferAttribute(data.terrain.indices, 1));
-  const terrain = new THREE.Mesh(
-    terrainGeometry,
-    new THREE.ShaderMaterial({
+  // --- terrain: one set of vertices, drawn as tiles so that ground out of view is skipped,
+  // both here and in the shadow pass, and so that near ground is drawn before far ground.
+  const tiling = tileTriangles(data.terrain.positions, data.terrain.indices);
+  const terrainAttributes = {
+    position: new THREE.BufferAttribute(data.terrain.positions, 3),
+    normal: new THREE.BufferAttribute(data.terrain.normals, 3),
+    aRoad: new THREE.BufferAttribute(data.terrain.roadDistance, 1),
+  };
+  const terrainIndex = new THREE.BufferAttribute(tiling.indices, 1);
+  const terrainMaterial = new THREE.ShaderMaterial({
       uniforms: {
         ...shared,
         uGround: { value: textures.ground },
@@ -240,34 +249,52 @@ export function createWorldView(canvas: HTMLCanvasElement, data: WorldData, look
       },
       vertexShader: TERRAIN_VERTEX,
       fragmentShader: TERRAIN_FRAGMENT,
-      side: THREE.DoubleSide,
-    }),
-  );
-  terrain.frustumCulled = false;
-  scene.add(terrain);
+      // Every triangle of the ground faces up, and the camera is always above it.
+      side: THREE.FrontSide,
+  });
+  const terrainTiles = tiling.tiles.map((tile) => {
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute("position", terrainAttributes.position);
+    geometry.setAttribute("normal", terrainAttributes.normal);
+    geometry.setAttribute("aRoad", terrainAttributes.aRoad);
+    geometry.setIndex(terrainIndex);
+    geometry.setDrawRange(tile.start, tile.count);
+    geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(...tile.centre), tile.radius);
+    const mesh = new THREE.Mesh(geometry, terrainMaterial);
+    mesh.matrixAutoUpdate = false;
+    scene.add(mesh);
+    return mesh;
+  });
 
-  // --- road
-  const road = new THREE.Mesh(
-    buildRoadGeometry(data.road, info.road.halfWidthM, info.road.spacingM),
-    new THREE.ShaderMaterial({
-      uniforms: {
-        ...shared,
-        uRoadAlbedo: { value: textures.asphaltAlbedo },
-        uRoadNormal: { value: textures.asphaltNormal },
-        uRoadArh: { value: textures.asphaltArh },
-        uHalfWidth: { value: info.road.halfWidthM },
-      },
-      vertexShader: ROAD_VERTEX,
-      fragmentShader: ROAD_FRAGMENT,
-      side: THREE.DoubleSide,
-    }),
-  );
-  road.frustumCulled = false;
-  road.renderOrder = 1;
-  scene.add(road);
+  // --- roads. Where one leaves another they overlap; the later one gives way, so the join does not flicker.
+  const roadUniforms = {
+    ...shared,
+    uRoadAlbedo: { value: textures.asphaltAlbedo },
+    uRoadNormal: { value: textures.asphaltNormal },
+    uRoadArh: { value: textures.asphaltArh },
+    uHalfWidth: { value: info.road.halfWidthM },
+  };
+  const roads = data.routes.map((route, order) => {
+    const mesh = new THREE.Mesh(
+      buildRoadGeometry(route.centreline, info.road.halfWidthM, route.info.spacingM, route.info.closed),
+      new THREE.ShaderMaterial({
+        uniforms: roadUniforms,
+        vertexShader: ROAD_VERTEX,
+        fragmentShader: ROAD_FRAGMENT,
+        side: THREE.DoubleSide,
+        polygonOffset: order > 0,
+        polygonOffsetFactor: order,
+        polygonOffsetUnits: order * 2,
+      }),
+    );
+    mesh.frustumCulled = false;
+    mesh.renderOrder = 1;
+    scene.add(mesh);
+    return mesh;
+  });
 
   // --- rocks and edge blocks. They share the ground's textures and cast into the near shadows.
-  const terrainUniforms = (terrain.material as THREE.ShaderMaterial).uniforms;
+  const terrainUniforms = terrainMaterial.uniforms;
   const props = createProps(data.rocks, data.blocks, terrainUniforms);
   for (const mesh of props.meshes) scene.add(mesh);
 
@@ -307,14 +334,16 @@ export function createWorldView(canvas: HTMLCanvasElement, data: WorldData, look
       .multiply(shadowCamera.projectionMatrix)
       .multiply(shadowCamera.matrixWorldInverse);
 
-    skyMesh.visible = seaMesh.visible = road.visible = false;
+    skyMesh.visible = seaMesh.visible = false;
+    for (const road of roads) road.visible = false;
     scene.overrideMaterial = depthOnly;
     renderer.setRenderTarget(shadowTarget);
     renderer.clear();
     renderer.render(scene, shadowCamera);
     renderer.setRenderTarget(null);
     scene.overrideMaterial = null;
-    skyMesh.visible = seaMesh.visible = road.visible = true;
+    skyMesh.visible = seaMesh.visible = true;
+    for (const road of roads) road.visible = true;
   }
 
   // --- finish: bloom, the eye's adaptation, tone mapping and grain (see post.ts)
@@ -331,6 +360,7 @@ export function createWorldView(canvas: HTMLCanvasElement, data: WorldData, look
       shared.uTime.value = timeS;
       shared.uHaze.value.set(look.hazeDensity, 1 / look.hazeScaleHeightM, 1);
       camera.updateMatrixWorld();
+      props.update(camera.position.x, camera.position.z);
       renderShadows();
       finish.render(scene, camera, lastTimeS === null ? 0 : timeS - lastTimeS, timeS, sunDir);
       lastTimeS = timeS;
@@ -351,10 +381,12 @@ export function createWorldView(canvas: HTMLCanvasElement, data: WorldData, look
       shadowDepth.dispose();
       depthOnly.dispose();
       props.dispose();
-      for (const mesh of [skyMesh, seaMesh, terrain, road]) {
+      for (const mesh of [skyMesh, seaMesh, ...roads]) {
         mesh.geometry.dispose();
         mesh.material.dispose();
       }
+      for (const tile of terrainTiles) tile.geometry.dispose();
+      terrainMaterial.dispose();
       for (const texture of Object.values(textures)) texture.dispose();
       renderer.dispose();
       renderer.forceContextLoss();

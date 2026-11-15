@@ -98,7 +98,7 @@ describe("routeOutline", () => {
 
 describe("summariseRoute", () => {
   it("gives the facts a rider wants before starting", () => {
-    const summary = summariseRoute(climb(), "Rim road");
+    const summary = summariseRoute(climb(), "climb", "Rim road");
     expect(summary.name).toBe("Rim road");
     expect(summary.lengthM).toBe(1000);
     expect(summary.climbM).toBeCloseTo(50, 2);

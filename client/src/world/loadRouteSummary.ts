@@ -1,18 +1,15 @@
-// The route's facts for the start screen, without loading the whole world: two small files.
+// The routes' facts for the start screen, without loading the whole world: a few small files.
 
-import { FIRST_ROUTE_NAME } from "../brand/brand";
 import { type RouteSummary, summariseRoute } from "../ride/profile";
 import { createRoute } from "../ride/route";
-import { WorldMissingError, type WorldInfo } from "./loadWorld";
+import { get, loadWorldInfo } from "./loadWorld";
 
-async function get(url: string): Promise<Response> {
-  const response = await fetch(url);
-  if (!response.ok || response.headers.get("content-type")?.includes("text/html")) throw new WorldMissingError(url);
-  return response;
-}
-
-export async function loadRouteSummary(): Promise<RouteSummary> {
-  const info = (await (await get("/world/world.json")).json()) as WorldInfo;
-  const road = new Float32Array(await (await get(`/world/${info.road.centreline}`)).arrayBuffer());
-  return summariseRoute(createRoute(road, info.road.spacingM), FIRST_ROUTE_NAME);
+export async function loadRouteSummaries(): Promise<RouteSummary[]> {
+  const info = await loadWorldInfo();
+  return Promise.all(
+    info.routes.map(async (route) => {
+      const centreline = new Float32Array(await (await get(`/world/${route.centreline}`)).arrayBuffer());
+      return summariseRoute(createRoute(centreline, route.spacingM, route.closed), route.id, route.name);
+    }),
+  );
 }

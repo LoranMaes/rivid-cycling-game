@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from "preact/hooks";
-import { FIRST_ROUTE_NAME } from "../brand/brand";
 import { Logo } from "../brand/Logo";
 import { cameraPose } from "../ride/camera";
 import type { Profile } from "../profile/profile";
@@ -9,6 +8,7 @@ import { createRideStats } from "../ride/stats";
 import { RideHud, type RideHudProps } from "./RideHud";
 import { DEFAULT_RIDE_PARAMS } from "../ride/physics";
 import { createRecorder, type RideSample, type RideSummary } from "../ride/recorder";
+import { createResolutionGovernor } from "../ride/resolution";
 import { createRide } from "../ride/rideLoop";
 import { createRoute } from "../ride/route";
 import type { TrainerLink } from "../trainer/link";
@@ -33,12 +33,14 @@ export interface RideViewProps {
   /** Called when the rider leaves, with the ride if there was enough of one to keep. */
   onExit: (result?: RideResult) => void;
   profile: Profile;
+  /** Which of the world's routes to ride; the first when not given or not known. */
+  routeId?: string | null;
   /** Metres along the route to start at. For development and screenshots. */
   startAtM?: number;
 }
 
 /** The world, ridden from the trainer's power. Escape leaves. */
-export function RideView({ link, onExit, profile, startAtM = 0 }: RideViewProps) {
+export function RideView({ link, onExit, profile, routeId = null, startAtM = 0 }: RideViewProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [message, setMessage] = useState<string | null>(null);
   /** Share of the world loaded, 0 to 1; `null` once the ride is running. */
@@ -73,7 +75,12 @@ export function RideView({ link, onExit, profile, startAtM = 0 }: RideViewProps)
 
       const world = createWorldView(canvas, data);
       view = world;
-      const route = createRoute(data.road, data.info.road.spacingM);
+      const chosen = data.routes.find((entry) => entry.info.id === routeId) ?? data.routes[0];
+      if (!chosen) {
+        setMessage("This world has no roads. Build it again with \"pnpm world:build\".");
+        return;
+      }
+      const route = createRoute(chosen.centreline, chosen.info.spacingM, chosen.info.closed);
       const ride = createRide(route, { ...DEFAULT_RIDE_PARAMS, massKg: profile.riderKg + profile.bikeKg }, startAtM);
       const recorder = createRecorder(new Date());
       leave = () =>
@@ -84,8 +91,9 @@ export function RideView({ link, onExit, profile, startAtM = 0 }: RideViewProps)
       const elevation = elevationProfile(route, 160);
       const outline = routeOutline(route, 200);
 
-      const resize = (): void =>
-        world.resize(window.innerWidth, window.innerHeight, Math.min(window.devicePixelRatio, MAX_PIXEL_RATIO));
+      // Full resolution while the machine keeps up; less, in steps, if frames fall below 45 a second.
+      const resolution = createResolutionGovernor(Math.min(window.devicePixelRatio, MAX_PIXEL_RATIO));
+      const resize = (): void => world.resize(window.innerWidth, window.innerHeight, resolution.ratio);
       window.addEventListener("resize", resize);
       cleanups.push(() => window.removeEventListener("resize", resize));
       resize();
@@ -102,16 +110,17 @@ export function RideView({ link, onExit, profile, startAtM = 0 }: RideViewProps)
         const dt = (now - last) / 1000;
         last = now;
         frameMs += (dt * 1000 - frameMs) * 0.05;
+        if (resolution.frame(dt * 1000)) resize();
 
         const telemetry = link.telemetry.value;
         ride.advance(dt, telemetry?.powerW ?? null);
 
         const here = route.at(ride.state.distanceM);
-        stats.update(ride.state.elapsedS, ride.state.distanceM, here.y, {
+        stats.update(ride.state.elapsedS, ride.state.riddenM, here.y, {
           powerW: telemetry?.powerW ?? null,
           heartRateBpm: telemetry?.heartRateBpm ?? null,
         });
-        recorder.add(ride.state.elapsedS, ride.state.distanceM, ride.state.speedMps, here.y, {
+        recorder.add(ride.state.elapsedS, ride.state.riddenM, ride.state.speedMps, here.y, {
           powerW: telemetry?.powerW ?? null,
           cadenceRpm: telemetry?.cadenceRpm ?? null,
           heartRateBpm: telemetry?.heartRateBpm ?? null,
@@ -141,7 +150,9 @@ export function RideView({ link, onExit, profile, startAtM = 0 }: RideViewProps)
             elevationM: here.y,
             elapsedS: ride.state.elapsedS,
             routeLengthM: route.length,
-            routeName: FIRST_ROUTE_NAME,
+            routeName: chosen.info.name,
+            loop: route.closed,
+            lap: ride.state.lap,
             riderKg: profile.riderKg,
             stats: stats.snapshot(),
             profile: elevation,
@@ -161,7 +172,7 @@ export function RideView({ link, onExit, profile, startAtM = 0 }: RideViewProps)
       for (const cleanup of cleanups) cleanup();
       view?.dispose();
     };
-  }, [link, onExit, startAtM, profile]);
+  }, [link, onExit, startAtM, profile, routeId]);
 
   return (
     <div class="ride">
@@ -175,7 +186,7 @@ export function RideView({ link, onExit, profile, startAtM = 0 }: RideViewProps)
             </p>
           ) : (
             <>
-              <p>Building {FIRST_ROUTE_NAME}</p>
+              <p>Building the island</p>
               <div class="loading-bar" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round((loaded ?? 0) * 100)}>
                 <i style={{ width: `${Math.round((loaded ?? 0) * 100)}%` }} />
               </div>

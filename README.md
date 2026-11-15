@@ -4,8 +4,12 @@ An indoor cycling game: ride a photorealistic world on a smart trainer. "Caldera
 it lives in `client/src/brand/brand.ts`.
 
 This repository holds the trainer side (a bridge that talks to the trainer and sensors over
-Bluetooth) and a web client with a Devices screen, a developer overlay, and the first stretch of
-the world: about 1 km of road on a volcanic island, rideable from the trainer or the simulator.
+Bluetooth) and a web client with a start screen, a Devices screen, a developer overlay, and the
+world: a volcanic island 14 km across with two roads to ride from the trainer or the simulator.
+
+- **Coastal loop**: 9.3 km round, close to level (within 2% for nine tenths of it, 3.5% at most).
+- **Volcano climb**: 8.5 km from the loop to the crater rim, 568 m up at 6.7% on average and 9.5% at
+  most, with six hairpins. At the top the rider turns round and descends.
 
 ## Prerequisites
 
@@ -38,9 +42,14 @@ The world and the assets are not in the repository; these two commands rebuild t
 
 The first start compiles the bridge, which takes a minute.
 
-In the client, press **Ride** to ride the stretch. Power from the trainer (or the simulator) moves
-you along the road, and the road's gradient is sent back to the trainer. The stretch is ridden up
-and back down. Esc returns to the Devices screen. `http://localhost:5173/?ride` opens the ride directly.
+On the start screen, choose a route and press **Start riding**. Power from the trainer (or the
+simulator) moves you along the road, and the road's gradient is sent back to the trainer. The loop
+is ridden round and round; the climb up and back down. Esc leaves the ride.
+`http://localhost:5173/?ride&route=climb` opens a ride directly (`route=loop` for the loop, `s=4000`
+to start 4 km along it).
+
+The ride is drawn at up to 1.5 times the window's size in pixels. If frames fall below 45 a second
+the resolution comes down in steps, and goes back up when there is room.
 
 Leaving a ride after more than a few seconds shows its totals, with a button to save it as a .FIT file
 for Garmin Connect or Strava. Your weight, bike weight and FTP are set under the profile button on the

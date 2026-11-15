@@ -6,3 +6,6 @@ tools/world/data/
 client/public/world/
 client/public/assets/
 tools/assets/cache/
+
+# Python
+__pycache__/

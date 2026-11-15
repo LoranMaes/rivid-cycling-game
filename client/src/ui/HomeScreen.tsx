@@ -1,13 +1,16 @@
 import { BRAND } from "../brand/brand";
 import { Logo } from "../brand/Logo";
 import type { Profile } from "../profile/profile";
-import type { RouteSummary } from "../ride/profile";
+import { MIN_PROFILE_RANGE_M, type RouteSummary } from "../ride/profile";
 import type { Metric, TrainerLink } from "../trainer/link";
 
 export interface HomeScreenProps {
   link: TrainerLink;
-  /** The route's facts; `null` while loading; an Error when the world has not been built. */
-  summary: RouteSummary | Error | null;
+  /** The routes' facts; `null` while loading; an Error when the world has not been built. */
+  routes: RouteSummary[] | Error | null;
+  /** The route that Start riding will open. */
+  routeId: string | null;
+  onChooseRoute: (id: string) => void;
   profile: Profile;
   onRide: () => void;
   onDevices: () => void;
@@ -24,7 +27,7 @@ function ProfileStrip({ summary }: { summary: RouteSummary }) {
   const { points, minM, maxM } = summary.profile;
   const width = 600;
   const height = 70;
-  const range = Math.max(maxM - minM, 1);
+  const range = Math.max(maxM - minM, MIN_PROFILE_RANGE_M);
   const line = points.map(
     (point) =>
       `${((point.distanceM / summary.lengthM) * width).toFixed(1)},${(height - 4 - ((point.elevationM - minM) / range) * (height - 12)).toFixed(1)}`,
@@ -38,10 +41,11 @@ function ProfileStrip({ summary }: { summary: RouteSummary }) {
 }
 
 /** The first screen: what you are about to ride, whether your devices are ready, and one way in. */
-export function HomeScreen({ link, summary, profile, onRide, onDevices, onProfile }: HomeScreenProps) {
+export function HomeScreen({ link, routes, routeId, onChooseRoute, profile, onRide, onDevices, onProfile }: HomeScreenProps) {
   const state = link.state.value;
   const online = link.status.value === "open";
-  const route = summary instanceof Error || summary === null ? null : summary;
+  const list = Array.isArray(routes) ? routes : [];
+  const route = list.find((entry) => entry.id === routeId) ?? list[0] ?? null;
   const deviceName = (id: string | null | undefined): string | null =>
     id ? (state?.devices.find((device) => device.id === id)?.name ?? id) : null;
 
@@ -56,7 +60,7 @@ export function HomeScreen({ link, summary, profile, onRide, onDevices, onProfil
 
       <section class="home-route">
         <p class="home-line">{BRAND.line}</p>
-        <h1>{route?.name ?? "Rim road"}</h1>
+        <h1>{route?.name ?? "The island"}</h1>
         {route && (
           <>
             <dl class="route-facts">
@@ -69,21 +73,40 @@ export function HomeScreen({ link, summary, profile, onRide, onDevices, onProfil
                 <dt>of climbing</dt>
               </div>
               <div>
-                <dd data-testid="route-grade">{route.averageGradePct.toFixed(1)}%</dd>
-                <dt>on average</dt>
+                {/* A loop ends where it starts, so its average says nothing; its steepest ramp does. */}
+                <dd data-testid="route-grade">{(route.closed ? route.maxGradePct : route.averageGradePct).toFixed(1)}%</dd>
+                <dt>{route.closed ? "at the steepest" : "on average"}</dt>
               </div>
             </dl>
             <ProfileStrip summary={route} />
           </>
         )}
-        {summary instanceof Error && (
+        {list.length > 1 && (
+          <div class="route-choice" role="radiogroup" aria-label="Route">
+            {list.map((entry) => (
+              <button
+                key={entry.id}
+                type="button"
+                role="radio"
+                aria-checked={entry.id === route?.id}
+                onClick={() => onChooseRoute(entry.id)}
+              >
+                <b>{entry.name}</b>
+                <span>
+                  {(entry.lengthM / 1000).toFixed(1)} km, {entry.closed ? "a loop by the sea" : `${entry.climbM.toFixed(0)} m up`}
+                </span>
+              </button>
+            ))}
+          </div>
+        )}
+        {routes instanceof Error && (
           <p class="home-problem" role="alert">
             The world has not been built on this computer. Run <code>pnpm assets:fetch</code> and{" "}
             <code>pnpm world:build</code>, then reload.
           </p>
         )}
         <div class="home-actions">
-          <button type="button" class="cta" disabled={summary instanceof Error} onClick={onRide}>
+          <button type="button" class="cta" disabled={routes instanceof Error} onClick={onRide}>
             Start riding
           </button>
           <button type="button" class="quiet" onClick={onDevices} disabled={!online}>

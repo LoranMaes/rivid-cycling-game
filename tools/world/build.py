@@ -5,12 +5,21 @@
 """Builds the island the game renders, from real elevation data.
 
 Run with `pnpm world:build` (or `uv run tools/world/build.py`). Output goes to client/public/world/.
+`--routes-only` lays out the roads and writes only the top-down preview, for checking them quickly.
 
-The island is fictional: the elevation data of Fogo (Cape Verde) is mirrored and scaled, a road is
-laid over it, and the ground is cut and filled to the road. The lighting of the game is fixed, so the
-sun's shadows and the amount of sky each point sees are computed here, once, for the whole island.
+The island is fictional: the elevation data of Fogo (Cape Verde) is mirrored and scaled, given a
+gentle coastal shelf, two roads are laid over it, and the ground is cut and filled to the roads.
+The lighting of the game is fixed, so the sun's shadows and the amount of sky each point sees are
+computed here, once, for the whole island.
 
-World axes: x east, y up, z south, in metres. The origin is the start of the road.
+The two roads:
+  - the Coastal loop: about 10 km, close to level, along the shelf and back;
+  - the Volcano climb: leaves the loop at a junction and climbs by traverses and hairpins towards
+    the crater rim.
+
+World axes: x east, y up, z south, in metres. The origin is the start of the loop.
+Inside this file, positions on the island are (south, east) in metres, or (row, column) on the
+3 m working grid.
 """
 
 from __future__ import annotations
@@ -46,19 +55,49 @@ CELL = SOURCE_CELL_M * HORIZONTAL_SCALE  # 15 m between source samples after sca
 UPSAMPLE = 5
 GRID = CELL / UPSAMPLE  # 3 m working grid for the whole island
 
-# ---------------------------------------------------------------------------- the road
+# The real island rises steeply from the sea. Below SHELF_TOP_M the slopes are eased, most of all
+# at the shore, which gives the island a coastal shelf a level road can run along.
+SHELF_TOP_M = 160.0
+SHELF_SLOPE_AT_SHORE = 0.32
+
+# ---------------------------------------------------------------------------- the roads
 
 ROAD_HALF_WIDTH = 3.0  # asphalt, each side of the centreline
 SHOULDER = 1.5  # gravel beside the asphalt, flat with the road
 CUT_SLOPE = 1.5  # steepest ground above the road: rise per metre away from the shoulder
 FILL_SLOPE = 0.67  # steepest ground below the road
-ROAD_LENGTH = 1040.0
-HAIRPIN_AT = 520.0
-HAIRPIN_RADIUS = 14.0
-TARGET_GRADE = 0.068
-ROAD_STEP = 1.0  # metres between centreline samples
-PATCH = 0.75  # metres per cell of the detailed ground around the road
-PATCH_MARGIN = 140.0
+ROAD_STEP = 1.0  # metres between centreline samples (each route's own spacing is within a hair of this)
+ROAD_REACH = ROAD_HALF_WIDTH + SHOULDER + 60.0  # how far from the centreline the cut and fill can extend
+
+# Roads are laid out on ground smoothed over this distance. Smoother, and they cut deep through
+# every ridge they meet; rougher, and they wander round every bump.
+SURVEY_M = 55.0
+
+LOOP_ELEVATION_M = 24.0
+LOOP_LEG_M = 4250.0
+LOOP_TURN_RADIUS_M = 210.0
+LOOP_MAX_GRADE = 0.035
+
+CLIMB_GRADE = 0.068
+CLIMB_MIN_GRADE = 0.02
+CLIMB_MAX_GRADE = 0.095
+CLIMB_TOP_M = 600.0  # the southern crater rim; the climb aims for the nearest ground a little above this
+CLIMB_CORRIDOR_M = 430.0  # how far a traverse runs to either side before it turns back
+CLIMB_MAX_LENGTH_M = 15000.0
+HAIRPIN_RADIUS_M = 14.0
+
+# What the finished routes must satisfy; the build fails otherwise.
+LIMITS = {
+    "loop": {"km": (8.5, 11.5), "grade": (-0.04, 0.04)},
+    "climb": {"km": (8.0, 12.5), "grade": (0.0, 0.10)},
+}
+
+# ---------------------------------------------------------------------------- ground detail and props
+
+DETAIL_FULL_M = 110.0  # metre-scale relief is added within this distance of a road...
+DETAIL_FADE_M = 60.0  # ...and fades out over this much more
+ROCK_BAND_M = 115.0
+ROCK_CANDIDATES_PER_M2 = 0.18  # most are rejected
 
 # ---------------------------------------------------------------------------- light
 
@@ -76,7 +115,7 @@ def log(message: str) -> None:
 
 
 def fractal(shape: tuple[int, int], cell_px: float, octaves: int, seed: int, ridged: bool = False) -> np.ndarray:
-    """Smooth noise in -1..1: random grids, each octave twice as fine and half as strong."""
+    """Smooth noise in -1..1 over a grid: random grids, each octave twice as fine and half as strong."""
     rng = np.random.default_rng(seed)
     total = np.zeros(shape, np.float32)
     amplitude, norm = 1.0, 0.0
@@ -95,8 +134,41 @@ def fractal(shape: tuple[int, int], cell_px: float, octaves: int, seed: int, rid
     return total / norm
 
 
+def point_noise(south: np.ndarray, east: np.ndarray, cell_m: float, seed: int) -> np.ndarray:
+    """Smooth noise in -1..1 at arbitrary points, the same wherever and whenever it is asked for."""
+    fy, fx = south / cell_m, east / cell_m
+    iy, ix = np.floor(fy).astype(np.int64), np.floor(fx).astype(np.int64)
+    ty, tx = fy - iy, fx - ix
+    sy, sx = ty * ty * (3 - 2 * ty), tx * tx * (3 - 2 * tx)
+
+    def corner(dy: int, dx: int) -> np.ndarray:
+        n = (iy + dy).astype(np.uint64) * np.uint64(374761393) + (ix + dx).astype(np.uint64) * np.uint64(668265263)
+        n = n + np.uint64(seed * 2246822519)
+        n = (n ^ (n >> np.uint64(13))) * np.uint64(1274126177)
+        n = n ^ (n >> np.uint64(16))
+        return (n & np.uint64(0xFFFFFF)).astype(np.float64) / 0xFFFFFF
+
+    top = corner(0, 0) + (corner(0, 1) - corner(0, 0)) * sx
+    bottom = corner(1, 0) + (corner(1, 1) - corner(1, 0)) * sx
+    return (top + (bottom - top) * sy) * 2 - 1
+
+
+def point_fractal(south: np.ndarray, east: np.ndarray, cell_m: float, octaves: int, seed: int, ridged: bool = False) -> np.ndarray:
+    total, amplitude, norm = np.zeros(len(south)), 1.0, 0.0
+    for octave in range(octaves):
+        layer = point_noise(south, east, cell_m / 2**octave, seed + octave * 101)
+        total += (1.0 - 2.0 * np.abs(layer) if ridged else layer) * amplitude
+        norm += amplitude
+        amplitude *= 0.5
+    return total / norm
+
+
 def sample(grid: np.ndarray, rows: np.ndarray, cols: np.ndarray, order: int = 1) -> np.ndarray:
     return ndi.map_coordinates(grid, [rows, cols], order=order, mode="nearest")
+
+
+def unit(v: np.ndarray) -> np.ndarray:
+    return v / max(np.hypot(*v), 1e-9)
 
 
 # ============================================================================ 1. the island
@@ -120,20 +192,34 @@ def load_island() -> np.ndarray:
     return np.ascontiguousarray(crop[:, ::-1]) * VERTICAL_SCALE
 
 
+def coastal_shelf(height: np.ndarray) -> np.ndarray:
+    """Eases the slopes below SHELF_TOP_M: gentlest at the shore, unchanged above the shelf.
+
+    The slope is multiplied by a factor that rises smoothly from SHELF_SLOPE_AT_SHORE at sea level
+    to 1 at the top of the shelf; the new height is the integral of that factor.
+    """
+    x = np.clip(height / SHELF_TOP_M, 0, 1)
+    eased = SHELF_TOP_M * (SHELF_SLOPE_AT_SHORE * x + (1 - SHELF_SLOPE_AT_SHORE) * (x**3 - 0.5 * x**4))
+    top = SHELF_TOP_M * (SHELF_SLOPE_AT_SHORE + (1 - SHELF_SLOPE_AT_SHORE) * 0.5)
+    return np.where(height < SHELF_TOP_M, eased, top + (height - SHELF_TOP_M)).astype(np.float32)
+
+
 def refine(island: np.ndarray) -> np.ndarray:
     """The island on the 3 m grid, with relief added below the scale the source data resolves."""
     log("upsampling to the working grid")
     land15 = island > 0.3
-    smooth = ndi.gaussian_filter(island, 0.7)  # the radar data is grainy at its own cell size
+    smooth = coastal_shelf(ndi.gaussian_filter(island, 0.7))  # the radar data is grainy at its own cell size
     h = ndi.zoom(smooth, UPSAMPLE, order=3)
     land = ndi.zoom(land15.astype(np.float32), UPSAMPLE, order=1) > 0.5
 
     gy, gx = np.gradient(h, GRID)
     slope = np.hypot(gx, gy)
     # Lava terrain is rough at every scale. Broad swells everywhere, sharper ridges where it is steep.
+    # Both are kept small on the shelf, where the level road runs.
+    calm = np.clip(h / 60.0, 0.25, 1.0)
     swell = fractal(h.shape, 120 / GRID, 4, seed=11)
     ridges = fractal(h.shape, 45 / GRID, 4, seed=12, ridged=True)
-    h += land * (swell * 1.6 + ridges * np.clip(slope * 9, 0.4, 2.6) * 0.9)
+    h += land * calm * (swell * 1.6 + ridges * np.clip(slope * 9, 0.4, 2.6) * 0.9)
 
     # Under water: a floor that deepens away from the shore, so the coast is a real edge under the sea surface.
     offshore = ndi.distance_transform_edt(~land) * GRID
@@ -141,163 +227,359 @@ def refine(island: np.ndarray) -> np.ndarray:
     return h.astype(np.float32)
 
 
-# ============================================================================ 2. the road
+# ============================================================================ 2. the roads
 
 
-def lay_out_road(h: np.ndarray) -> dict:
-    """A traverse up a seaward flank with one hairpin, as centreline samples every metre."""
-    log("laying out the road")
-    broad = ndi.gaussian_filter(h, 80 / GRID)  # the road follows the lie of the land, not every bump
-    gy, gx = np.gradient(broad, GRID)
+class Terrain:
+    """The lie of the land as a road engineer sees it: smoothed, with its slope everywhere."""
 
-    # Start on the south-south-west flank, where cinder cones stand between the road and the sea.
-    summit_r, summit_c = np.unravel_index(np.argmax(ndi.gaussian_filter(h, 400 / GRID)), h.shape)
-    bearing = np.radians(205.0)  # compass bearing from the summit
-    direction = np.array([-np.cos(bearing), np.sin(bearing)])  # (rows southward, columns eastward)
-    start = None
-    for step in range(200, 4000):
-        r, c = np.array([summit_r, summit_c]) + direction * step
-        if not (0 <= r < h.shape[0] and 0 <= c < h.shape[1]):
-            break
-        slope = np.hypot(gx[int(r), int(c)], gy[int(r), int(c)])
-        if broad[int(r), int(c)] < 455 and 0.13 < slope < 0.30:
-            start = np.array([r, c], np.float64)
-            break
-    if start is None:
-        sys.exit("no suitable place for the road was found")
+    def __init__(self, h: np.ndarray) -> None:
+        self.h = h
+        self.broad = ndi.gaussian_filter(h, SURVEY_M / GRID)  # roads follow the lie of the land, not every bump
+        self.gy, self.gx = np.gradient(self.broad, GRID)
+        self.shape = np.array(h.shape)
 
-    def grad(p: np.ndarray) -> np.ndarray:
-        return np.array([sample(gy, [p[0]], [p[1]])[0], sample(gx, [p[0]], [p[1]])[0]])
+    def inside(self, p: np.ndarray) -> bool:
+        return bool(np.all(p > 4) and np.all(p < self.shape - 5))
 
-    def step_direction(p: np.ndarray, side: float) -> np.ndarray:
-        """Unit direction that climbs at the target gradient while crossing the slope to one side."""
-        g = grad(p)
-        steepness = max(np.hypot(*g), 1e-6)
-        uphill = g / steepness
-        across = np.array([-uphill[1], uphill[0]]) * side
-        climb = min(TARGET_GRADE / steepness, 0.95)
-        return across * np.sqrt(1 - climb * climb) + uphill * climb
+    def elevation(self, p: np.ndarray) -> float:
+        return float(sample(self.broad, [p[0]], [p[1]])[0])
 
-    points = [start.copy()]
-    position, side, travelled = start.copy(), 1.0, 0.0
-    heading = step_direction(position, side)
-    turned = False
-    while travelled < ROAD_LENGTH:
-        if not turned and travelled >= HAIRPIN_AT:
-            # A half circle towards the uphill side, then carry on across the slope the other way.
-            g = grad(position)
-            uphill = g / max(np.hypot(*g), 1e-6)
-            left = np.array([-heading[1], heading[0]])
-            turn = 1.0 if left @ uphill > 0 else -1.0
-            arc = np.pi * HAIRPIN_RADIUS
-            for _ in range(int(arc / ROAD_STEP)):
-                angle = turn * ROAD_STEP / HAIRPIN_RADIUS
-                cos, sin = np.cos(angle), np.sin(angle)
-                heading = np.array([heading[0] * cos - heading[1] * sin, heading[0] * sin + heading[1] * cos])
-                position = position + heading * ROAD_STEP / GRID
-                points.append(position.copy())
-            travelled += arc
-            side, turned = -side, True
-            continue
-        wanted = step_direction(position, side)
-        heading = heading * 0.9 + wanted * 0.1  # a road cannot change direction abruptly
-        heading /= np.hypot(*heading)
+    def gradient(self, p: np.ndarray) -> np.ndarray:
+        """(d/d south, d/d east) of the broad ground, in metres per metre."""
+        return np.array([sample(self.gy, [p[0]], [p[1]])[0], sample(self.gx, [p[0]], [p[1]])[0]])
+
+
+def arc(position: np.ndarray, heading: np.ndarray, turn: float, radius: float, angle: float = np.pi) -> tuple[list, np.ndarray]:
+    """Points along a circular bend, one per metre. `turn` is +1 or -1. Positions in grid units."""
+    points = []
+    for _ in range(max(int(angle * radius / ROAD_STEP), 1)):
+        step = turn * ROAD_STEP / radius
+        cos, sin = np.cos(step), np.sin(step)
+        heading = np.array([heading[0] * cos - heading[1] * sin, heading[0] * sin + heading[1] * cos])
         position = position + heading * ROAD_STEP / GRID
         points.append(position.copy())
+    return points, heading
+
+
+def uphill_turn(terrain: Terrain, position: np.ndarray, heading: np.ndarray) -> float:
+    """+1 or -1: which way to turn from `heading` to swing round by the uphill side."""
+    left = np.array([-heading[1], heading[0]])
+    return 1.0 if left @ unit(terrain.gradient(position)) > 0 else -1.0
+
+
+def contour_leg(
+    terrain: Terrain, start: np.ndarray, heading: np.ndarray, length_m: float, elevation: float, step_m: float = ROAD_STEP
+) -> list | None:
+    """A road along a contour: level, following the hillside. `None` if it runs into the sea or off the map."""
+    points = [start.copy()]
+    position, travelled = start.copy(), 0.0
+    stiffness = min(0.03 * step_m, 0.5)  # a road cannot change direction abruptly
+    while travelled < length_m:
+        up = unit(terrain.gradient(position))
+        across = np.array([-up[1], up[0]])
+        if across @ heading < 0:
+            across = -across
+        # Steer a little up or down the slope to hold the height.
+        correction = np.clip((elevation - terrain.elevation(position)) / 12.0, -0.4, 0.4)
+        heading = unit(heading * (1 - stiffness) + unit(across + up * correction) * stiffness)
+        position = position + heading * step_m / GRID
+        if not terrain.inside(position) or terrain.elevation(position) < 3.0:
+            return None
+        points.append(position.copy())
+        travelled += step_m
+    return points
+
+
+def hermite(p0: np.ndarray, t0: np.ndarray, p1: np.ndarray, t1: np.ndarray, count: int) -> np.ndarray:
+    s = np.linspace(0, 1, count)[:, None]
+    return (2 * s**3 - 3 * s**2 + 1) * p0 + (s**3 - 2 * s**2 + s) * t0 + (-2 * s**3 + 3 * s**2) * p1 + (s**3 - s**2) * t1
+
+
+def build_loop(terrain: Terrain, start: np.ndarray, heading0: np.ndarray) -> tuple[np.ndarray, np.ndarray] | None:
+    """Out along the shelf, round by the uphill side, back a little higher, and round again.
+
+    Returns the closed centreline (grid units) and the point on the way back where the climb leaves it.
+    """
+    out = contour_leg(terrain, start, heading0, LOOP_LEG_M, LOOP_ELEVATION_M)
+    if out is None:
+        return None
+    heading = unit(out[-1] - out[-6])
+    far_bend, heading = arc(out[-1], heading, uphill_turn(terrain, out[-1], heading), LOOP_TURN_RADIUS_M)
+    if not all(terrain.inside(p) for p in far_bend[::20]):
+        return None
+
+    # Back along whatever height the bend came out at, until level with the start again.
+    upper = terrain.elevation(far_bend[-1])
+    back = contour_leg(terrain, far_bend[-1], heading, LOOP_LEG_M * 1.3, upper)
+    if back is None:
+        return None
+    back_line = np.array(back)
+    ahead_of_start = (back_line - start) @ heading0  # how far past the start, measured along the first leg
+    if not np.any(ahead_of_start < 0):
+        return None
+    back_line = back_line[: max(int(np.argmax(ahead_of_start < 0)), 50)]
+
+    # Close it with a broad bend back down onto the start.
+    end, end_heading = back_line[-1], unit(back_line[-1] - back_line[-6])
+    gap = np.hypot(*(end - start))  # grid units
+    if not 150 < gap * GRID < 900:
+        return None
+    closing = hermite(end, end_heading * gap * 2, start, heading0 * gap * 2, max(int(gap * GRID * np.pi / 2), 20))[1:-1]
+    if not all(terrain.inside(p) and terrain.elevation(p) > 4.0 for p in closing[::20]):
+        return None
+    line = np.vstack([np.array(out), np.array(far_bend), back_line, closing])
+    return line, back_line[int(len(back_line) * 0.45)]
+
+
+def lay_out_loop(terrain: Terrain) -> tuple[np.ndarray, np.ndarray]:
+    """The Coastal loop, on the stretch of coast a road follows most easily."""
+    log("laying out the coastal loop")
+    centre = np.array(ndi.center_of_mass(terrain.h > 0.5))
+
+    def shelf_point(bearing_deg: float) -> np.ndarray | None:
+        b = np.radians(bearing_deg)
+        direction = np.array([-np.cos(b), np.sin(b)])
+        for r in range(int(max(terrain.shape)), 0, -2):  # from outside the island inward
+            p = centre + direction * r
+            if terrain.inside(p) and terrain.elevation(p) >= LOOP_ELEVATION_M:
+                return p
+        return None
+
+    # A quick coarse survey of each stretch of coast: how much a road there has to turn, and how steep the ground is.
+    candidates = []
+    for bearing in range(0, 360, 10):
+        start = shelf_point(bearing)
+        if start is None:
+            continue
+        up = unit(terrain.gradient(start))
+        for way in (1.0, -1.0):
+            heading = np.array([-up[1], up[0]]) * way
+            leg = contour_leg(terrain, start, heading, LOOP_LEG_M, LOOP_ELEVATION_M, step_m=6.0)
+            if leg is None:
+                continue
+            line = np.array(leg)
+            d = np.diff(line, axis=0)
+            turns = np.abs(np.diff(np.unwrap(np.arctan2(d[:, 1], d[:, 0])))).sum()
+            slope = np.mean([np.hypot(*terrain.gradient(p)) for p in line[::8]])
+            candidates.append((turns + slope * 60, bearing, way, start, heading))
+    for cost, bearing, way, start, heading in sorted(candidates, key=lambda c: c[0]):
+        loop = build_loop(terrain, start, heading)
+        if loop is not None:
+            log(f"  starts on the coast at bearing {bearing} from the middle of the island (cost {cost:.1f})")
+            return loop
+    sys.exit("no stretch of coast can carry the loop")
+
+
+def lay_out_climb(terrain: Terrain, start: np.ndarray, heading: np.ndarray) -> np.ndarray:
+    """The Volcano climb: from the loop towards the summit at a steady gradient, by traverses and hairpins."""
+    log("laying out the volcano climb")
+    rows, cols = np.where(terrain.broad[::4, ::4] >= CLIMB_TOP_M + 8.0)
+    high = np.column_stack([rows, cols]) * 4.0
+    top = high[np.argmin(np.hypot(*(high - start).T))]
+    axis = unit(top - start)
+    lateral = np.array([-axis[1], axis[0]])
+
+    def climbing_direction(p: np.ndarray, towards: np.ndarray) -> np.ndarray:
+        """Unit direction that climbs at the target gradient while crossing the slope on the side of `towards`."""
+        g = terrain.gradient(p)
+        steepness = max(np.hypot(*g), 1e-6)
+        up = g / steepness
+        across = np.array([-up[1], up[0]])
+        if across @ towards < 0:
+            across = -across
+        climb = min(CLIMB_GRADE / steepness, 0.95)
+        return across * np.sqrt(1 - climb * climb) + up * climb
+
+    points = [start.copy()]
+    position, travelled, since_turn = start.copy(), 0.0, 0.0
+    while terrain.elevation(position) < CLIMB_TOP_M and travelled < CLIMB_MAX_LENGTH_M:
+        offset = ((position - start) @ lateral) * GRID
+        moving_out = (heading @ lateral) * offset > 0
+        g = terrain.gradient(position)
+        steep_enough = np.hypot(*g) > CLIMB_GRADE * 1.3  # on gentler ground the road simply heads uphill
+        if abs(offset) > CLIMB_CORRIDOR_M and moving_out and since_turn > 180.0 and steep_enough:
+            # Turn back across the slope by the uphill side: a half circle, less twice the angle the road climbs at.
+            climb_angle = np.arcsin(np.clip(heading @ unit(g), 0.0, 0.95))
+            bend, heading = arc(
+                position, heading, uphill_turn(terrain, position, heading), HAIRPIN_RADIUS_M, np.pi - 2 * climb_angle
+            )
+            points.extend(bend)
+            position = bend[-1]
+            travelled += len(bend) * ROAD_STEP
+            since_turn = 0.0
+            continue
+        heading = unit(heading * 0.9 + climbing_direction(position, heading) * 0.1)
+        position = position + heading * ROAD_STEP / GRID
+        if not terrain.inside(position) or terrain.elevation(position) < 3.0:
+            sys.exit("the climb ran off the island")
+        points.append(position.copy())
         travelled += ROAD_STEP
+        since_turn += ROAD_STEP
+    if terrain.elevation(position) < CLIMB_TOP_M:
+        log(f"  WARNING: the climb gave up at {terrain.elevation(position):.0f} m after {travelled:.0f} m")
+    log(f"  aimed at the rim {np.hypot(*(top - start)) * GRID / 1000:.1f} km away; ends {np.hypot(*(top - position)) * GRID:.0f} m from it")
+    return np.array(points)
 
-    line = np.array(points)
-    line = ndi.gaussian_filter1d(line, 6.0, axis=0, mode="nearest")
-    # Resample to even spacing.
-    seg = np.hypot(*(np.diff(line, axis=0) * GRID).T)
-    along = np.concatenate([[0], np.cumsum(seg)])
-    even = np.arange(0, along[-1], ROAD_STEP)
-    line = np.column_stack([np.interp(even, along, line[:, 0]), np.interp(even, along, line[:, 1])])
 
-    # The road's own height: the ground under it, smoothed, with the gradient kept within limits.
-    ground = sample(h, line[:, 0], line[:, 1], order=3)
-    ground = ndi.gaussian_filter1d(ground, 40.0, mode="nearest")
-    heading_change = np.abs(np.gradient(np.unwrap(np.arctan2(*np.gradient(line, axis=0).T[::-1]))))
-    tight = ndi.gaussian_filter1d((heading_change > 0.03).astype(np.float64), 12.0)
-    max_grade = 0.095 - 0.055 * np.clip(tight * 2.5, 0, 1)  # hairpins are built nearly flat
-    grade = np.clip(np.gradient(ground, ROAD_STEP), 0.02, max_grade)
-    grade = ndi.gaussian_filter1d(grade, 15.0, mode="nearest")
-    z = ground[0] + np.concatenate([[0], np.cumsum(grade[:-1]) * ROAD_STEP])
+def limit_grades(ground: np.ndarray, lowest: np.ndarray, highest: np.ndarray, step: float, closed: bool) -> np.ndarray:
+    """The height profile that stays as close to the ground as gradient limits allow.
+
+    Two passes, one in each direction, each following the ground as far as the limits let it; their
+    average also keeps within the limits and does not lag behind the ground the way one pass does.
+    """
+    n = len(ground)
+    laps = 2 if closed else 1  # a second lap, so a loop's profile meets itself where it closes
+    g = np.tile(ground, laps)
+    lo, hi = np.tile(lowest, laps) * step, np.tile(highest, laps) * step
+    up, down = g.copy(), g.copy()
+    for i in range(1, len(g)):
+        up[i] = min(max(g[i], up[i - 1] + lo[i]), up[i - 1] + hi[i])
+    for i in range(len(g) - 2, -1, -1):
+        down[i] = min(max(g[i], down[i + 1] - hi[i + 1]), down[i + 1] - lo[i + 1])
+    return (up[-n:] + down[:n]) / 2
+
+
+def finish_route(
+    terrain: Terrain, line: np.ndarray, route_id: str, name: str, closed: bool, start_z: float | None = None
+) -> dict:
+    """Smooths a centreline, spaces its samples evenly, and gives it a height profile within its gradient limits."""
+    mode = "wrap" if closed else "nearest"
+    line = ndi.gaussian_filter1d(line, 6.0, axis=0, mode=mode)
+    ring = np.vstack([line, line[:1]]) if closed else line
+    along = np.concatenate([[0], np.cumsum(np.hypot(*(np.diff(ring, axis=0) * GRID).T))])
+    length = along[-1]
+    count = int(round(length / ROAD_STEP))
+    step = length / count
+    even = np.arange(count if closed else count + 1) * step
+    line = np.column_stack([np.interp(even, along, ring[:, 0]), np.interp(even, along, ring[:, 1])])
+
+    raw = sample(terrain.h, line[:, 0], line[:, 1], order=3)
+    ground = ndi.gaussian_filter1d(raw, 40.0, mode=mode)
+    if closed:
+        lowest = np.full(len(line), -LOOP_MAX_GRADE)
+        highest = np.full(len(line), LOOP_MAX_GRADE)
+    else:
+        d = np.gradient(line, axis=0)
+        heading_change = np.abs(np.gradient(np.unwrap(np.arctan2(d[:, 1], d[:, 0]))))
+        tight = ndi.gaussian_filter1d((heading_change > 0.03).astype(np.float64), 12.0)
+        highest = CLIMB_MAX_GRADE - 0.055 * np.clip(tight * 2.5, 0, 1)  # hairpins are built nearly flat
+        lowest = np.full(len(line), CLIMB_MIN_GRADE)
+        if start_z is not None:
+            # Leave the road it starts from level with it, then ease into the climb.
+            ground = ground + (start_z - ground[0]) * np.exp(-even / 80.0)
+            lowest = np.where(even < 40.0, 0.0, lowest)
+            highest = np.minimum(highest, 0.005 + even * 0.0015)
+    z = limit_grades(ground, lowest, highest, step, closed)
+    z = ndi.gaussian_filter1d(z, 12.0, mode=mode)
+    if start_z is not None:
+        z += (start_z - z[0]) * np.exp(-even / 50.0)
+    grade = (np.roll(z, -1) - np.roll(z, 1)) / (2 * step) if closed else np.gradient(z, step)
+    cut = z - raw
     log(
-        f"road: {even[-1]:.0f} m, from {z[0]:.0f} m to {z[-1]:.0f} m, "
-        f"gradient {grade.min() * 100:.1f} to {grade.max() * 100:.1f}%, mean {(z[-1] - z[0]) / even[-1] * 100:.1f}%"
+        f"  {name}: {length / 1000:.2f} km, {z.min():.0f} to {z.max():.0f} m, "
+        f"gradient {grade.min() * 100:.1f} to {grade.max() * 100:.1f}%"
+        + ("" if closed else f", mean {(z[-1] - z[0]) / length * 100:.1f}%")
+        + f"; road stands up to {cut.max():.1f} m above and {-cut.min():.1f} m below the ground"
     )
-    return {"rc": line, "z": z, "grade": grade}
+    return {"id": route_id, "name": name, "closed": closed, "rc": line, "z": z, "grade": grade, "length": length, "step": step}
 
 
-def carve(h: np.ndarray, origin_rc: np.ndarray, cell: float, road: dict) -> np.ndarray:
-    """Cuts and fills the ground to the road. `origin_rc` is the grid's corner in 3 m grid units."""
-    road_xy = road["rc"] * GRID  # metres, (south, east)
-    tree = cKDTree(road_xy)
-    rows, cols = np.indices(h.shape)
-    xy = np.column_stack([(origin_rc[0] * GRID + rows.ravel() * cell), (origin_rc[1] * GRID + cols.ravel() * cell)])
-    reach = ROAD_HALF_WIDTH + SHOULDER + 60.0
-    dist, index = tree.query(xy, distance_upper_bound=reach)
-    near = np.isfinite(dist)
-    out = h.ravel().copy()
-    beyond = np.maximum(dist[near] - (ROAD_HALF_WIDTH + SHOULDER), 0.0)
-    road_z = road["z"][index[near]] - 0.15  # the ground sits under the asphalt, clear of its cambered edges
-    out[near] = np.clip(out[near], road_z - beyond * FILL_SLOPE, road_z + beyond * CUT_SLOPE)
-    return out.reshape(h.shape)
+def check_routes(routes: list[dict]) -> list[str]:
+    problems = []
+    for route in routes:
+        limits = LIMITS[route["id"]]
+        km = route["length"] / 1000
+        if not limits["km"][0] <= km <= limits["km"][1]:
+            problems.append(f"{route['name']} is {km:.2f} km; it should be {limits['km'][0]} to {limits['km'][1]} km")
+        lo, hi = route["grade"].min(), route["grade"].max()
+        if lo < limits["grade"][0] - 1e-4 or hi > limits["grade"][1] + 1e-4:
+            problems.append(
+                f"{route['name']} has gradients from {lo * 100:.1f} to {hi * 100:.1f}%; "
+                f"the limits are {limits['grade'][0] * 100:.0f} to {limits['grade'][1] * 100:.0f}%"
+            )
+        if not route["closed"] and route["z"].max() < CLIMB_TOP_M - 40:
+            problems.append(f"{route['name']} tops out at {route['z'].max():.0f} m; it should reach about {CLIMB_TOP_M:.0f} m")
+    return problems
 
 
-def detail_patch(h: np.ndarray, road: dict) -> tuple[np.ndarray, np.ndarray]:
-    """Fine ground around the road, where the 3 m grid is too coarse to hold a 6 m road."""
-    log("building the detailed ground around the road")
-    rc = road["rc"]
-    lo = np.floor(rc.min(axis=0) - PATCH_MARGIN / GRID)
-    hi = np.ceil(rc.max(axis=0) + PATCH_MARGIN / GRID)
-    shape = tuple(((hi - lo) * GRID / PATCH).astype(int))
-    rows = lo[0] + np.arange(shape[0]) * PATCH / GRID
-    cols = lo[1] + np.arange(shape[1]) * PATCH / GRID
-    patch = ndi.map_coordinates(h, np.meshgrid(rows, cols, indexing="ij"), order=3, mode="nearest")
-    # Metre-scale lumps: clinker, small ledges and hollows.
-    patch += fractal(shape, 9 / PATCH, 4, seed=21, ridged=True) * 0.8 + fractal(shape, 2.5 / PATCH, 2, seed=22) * 0.16
-    patch = carve(patch.astype(np.float32), lo, PATCH, road)
-    return patch, lo
+class Roads:
+    """Every road sample of every route, for "how far is the nearest road, and how high is it there?"."""
+
+    def __init__(self, routes: list[dict]) -> None:
+        self.routes = routes
+        self.xy = np.vstack([route["rc"] * GRID for route in routes])  # metres (south, east)
+        self.z = np.concatenate([route["z"] for route in routes])
+        self.tree = cKDTree(self.xy)
+        self.origin = routes[0]["rc"][0] * GRID
+
+    def nearest(self, south: np.ndarray, east: np.ndarray, reach: float = np.inf) -> tuple[np.ndarray, np.ndarray]:
+        return self.tree.query(np.column_stack([south, east]), distance_upper_bound=reach)
+
+    def cut_and_fill(self, z: np.ndarray, distance: np.ndarray, index: np.ndarray) -> np.ndarray:
+        """Clamps ground heights to what a road engineer leaves beside a road."""
+        near = np.isfinite(distance) & (distance < ROAD_REACH)
+        out = z.copy()
+        beyond = np.maximum(distance[near] - (ROAD_HALF_WIDTH + SHOULDER), 0.0)
+        road_z = self.z[index[near]] - 0.15  # the ground sits under the asphalt, clear of its cambered edges
+        out[near] = np.clip(out[near], road_z - beyond * FILL_SLOPE, road_z + beyond * CUT_SLOPE)
+        return out
 
 
-def scatter_props(patch: np.ndarray, patch_lo: np.ndarray, road: dict) -> tuple[np.ndarray, np.ndarray]:
-    """Loose rocks on the ground near the road, and the painted blocks that edge it above a drop.
+def carve_grid(h: np.ndarray, roads: Roads) -> tuple[np.ndarray, np.ndarray]:
+    """The island grid with the roads cut into it, and the distance from every cell to the nearest road."""
+    log("cutting the roads into the island")
+    mask = np.zeros(h.shape, bool)
+    rc = np.clip(np.round(roads.xy / GRID).astype(int), 0, np.array(h.shape) - 1)
+    mask[rc[:, 0], rc[:, 1]] = True
+    distance = (ndi.distance_transform_edt(~mask) * GRID).astype(np.float32)
+    rows, cols = np.where(distance < ROAD_REACH + GRID * 2)
+    d, index = roads.nearest(rows * GRID, cols * GRID)
+    out = h.copy()
+    out[rows, cols] = roads.cut_and_fill(h[rows, cols], d, index)
+    return out, distance
 
-    Rocks:  x, y, z, size, turn, squash, variant, tilt   (one row each)
-    Blocks: x, y, z, heading                             (one row each)
+
+def ground_at(h: np.ndarray, roads: Roads, south: np.ndarray, east: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Ground height at any points, with metre-scale relief near the roads, and their distance to the nearest road."""
+    z = sample(h, south / GRID, east / GRID, order=1).astype(np.float64)
+    distance, index = roads.nearest(south, east)
+    close = distance < DETAIL_FULL_M + DETAIL_FADE_M
+    if np.any(close):
+        s, e = south[close], east[close]
+        # Clinker, small ledges and hollows.
+        lumps = point_fractal(s, e, 9.0, 4, seed=21, ridged=True) * 0.8 + point_fractal(s, e, 2.5, 2, seed=22) * 0.16
+        z[close] += lumps * np.clip(1 - (distance[close] - DETAIL_FULL_M) / DETAIL_FADE_M, 0, 1)
+    return roads.cut_and_fill(z, distance, index), distance
+
+
+def scatter_props(h: np.ndarray, road_distance: np.ndarray, roads: Roads) -> tuple[np.ndarray, np.ndarray]:
+    """Loose rocks on the ground near the roads, and the painted blocks that edge them above a drop.
+
+    Rocks:  x, y, z, size, turn, squash, shape, tilt   (one row each)
+    Blocks: x, y, z, heading                           (one row each)
     """
     log("placing rocks and edge blocks")
     rng = np.random.default_rng(61)
-    road_xy = road["rc"] * GRID  # metres (south, east)
-    tree = cKDTree(road_xy)
-    origin = road_xy[0]
-
-    def ground(south: np.ndarray, east: np.ndarray) -> np.ndarray:
-        rows = (south / GRID - patch_lo[0]) * GRID / PATCH
-        cols = (east / GRID - patch_lo[1]) * GRID / PATCH
-        return sample(patch, np.clip(rows, 0, patch.shape[0] - 1), np.clip(cols, 0, patch.shape[1] - 1), order=1)
-
+    rows, cols = np.where(road_distance < ROCK_BAND_M + GRID)
+    count = int(len(rows) * GRID * GRID * ROCK_CANDIDATES_PER_M2)
+    pick = rng.integers(0, len(rows), count)
+    south = (rows[pick] + rng.uniform(-0.5, 0.5, count)) * GRID
+    east = (cols[pick] + rng.uniform(-0.5, 0.5, count)) * GRID
+    z, distance = ground_at(h, roads, south, east)
     # Rocks lie in drifts rather than evenly: more where a broad noise is high, fewer far from the road.
-    count = 70000
-    south = patch_lo[0] * GRID + rng.uniform(3, patch.shape[0] - 4, count) * PATCH
-    east = patch_lo[1] * GRID + rng.uniform(3, patch.shape[1] - 4, count) * PATCH
-    distance, _ = tree.query(np.column_stack([south, east]))
-    drift = fractal(patch.shape, 16 / PATCH, 3, seed=62)
-    rows = (south / GRID - patch_lo[0]) * GRID / PATCH
-    cols = (east / GRID - patch_lo[1]) * GRID / PATCH
-    chance = np.clip(0.18 + sample(drift, rows, cols) * 1.5, 0.02, 1.0) * np.clip(1.25 - distance / 115.0, 0.0, 1.0)
-    keep = (distance > 4.9) & (distance < 115.0) & (rng.uniform(0, 1, count) < chance)
-    south, east, distance = south[keep], east[keep], distance[keep]
+    drift = point_fractal(south, east, 16.0, 3, seed=62)
+    chance = np.clip(0.18 + drift * 1.5, 0.02, 1.0) * np.clip(1.25 - distance / ROCK_BAND_M, 0.0, 1.0)
+    keep = (distance > 4.9) & (distance < ROCK_BAND_M) & (z > 1.0) & (rng.uniform(0, 1, count) < chance)
+    south, east, z, distance = south[keep], east[keep], z[keep], distance[keep]
     # Mostly fist to football size, a few boulders. Nothing large right beside the asphalt.
     size = np.clip(0.16 + rng.pareto(2.2, keep.sum()) * 0.2, 0.16, 1.9)
     size = np.where(distance < 7.5, np.minimum(size, 0.42), size)
     rocks = np.column_stack(
         [
-            east - origin[1],
-            ground(south, east) - size * 0.3,  # sunk a little, as stones are
-            south - origin[0],
+            east - roads.origin[1],
+            z - size * 0.3,  # sunk a little, as stones are
+            south - roads.origin[0],
             size,
             rng.uniform(0, 2 * np.pi, keep.sum()),
             rng.uniform(0.5, 0.95, keep.sum()),
@@ -306,21 +588,26 @@ def scatter_props(patch: np.ndarray, patch_lo: np.ndarray, road: dict) -> tuple[
         ]
     ).astype(np.float32)
 
-    # Blocks: wherever the ground falls away beside the road, one every four metres.
-    tangent = np.gradient(road_xy, axis=0)
-    tangent /= np.linalg.norm(tangent, axis=1, keepdims=True)
-    normal = np.column_stack([-tangent[:, 1], tangent[:, 0]])
+    # Blocks: wherever the ground falls away beside a road, one every four metres. Not across a junction.
     blocks = []
-    for i in range(2, len(road_xy) - 2, 4):
+    for route in roads.routes:
+        xy = route["rc"] * GRID
+        tangent = np.gradient(xy, axis=0)
+        tangent /= np.linalg.norm(tangent, axis=1, keepdims=True)
+        normal = np.column_stack([-tangent[:, 1], tangent[:, 0]])
+        others = [other["rc"] * GRID for other in roads.routes if other is not route]
+        other_tree = cKDTree(np.vstack(others)) if others else None
+        picks = np.arange(2, len(xy) - 2, 4)
         for side in (-1.0, 1.0):
-            beyond = road_xy[i] + normal[i] * side * (ROAD_HALF_WIDTH + SHOULDER + 7.0)
-            drop = road["z"][i] - ground(beyond[:1], beyond[1:])[0]
-            if drop > 1.5:
-                at = road_xy[i] + normal[i] * side * (ROAD_HALF_WIDTH + 0.85)
-                heading = np.arctan2(tangent[i, 1], -tangent[i, 0])
-                blocks.append([at[1] - origin[1], road["z"][i] - 0.15, at[0] - origin[0], heading])
+            beyond = xy[picks] + normal[picks] * side * (ROAD_HALF_WIDTH + SHOULDER + 7.0)
+            at = xy[picks] + normal[picks] * side * (ROAD_HALF_WIDTH + 0.85)
+            drop = route["z"][picks] - ground_at(h, roads, beyond[:, 0], beyond[:, 1])[0]
+            clear = np.ones(len(picks), bool) if other_tree is None else other_tree.query(at)[0] > 9.0
+            for i in np.where((drop > 1.5) & clear)[0]:
+                heading = np.arctan2(tangent[picks[i], 1], -tangent[picks[i], 0])
+                blocks.append([at[i, 1] - roads.origin[1], route["z"][picks[i]] - 0.15, at[i, 0] - roads.origin[0], heading])
     blocks = np.array(blocks, np.float32).reshape(-1, 4)
-    log(f"props: {len(rocks):,} rocks, {len(blocks)} edge blocks")
+    log(f"  {len(rocks):,} rocks, {len(blocks):,} edge blocks")
     return rocks, blocks
 
 
@@ -414,79 +701,77 @@ def bake_colour(h: np.ndarray, sky: np.ndarray) -> np.ndarray:
 
 # ============================================================================ 4. the mesh
 
+# Spacing of the ground's triangles, by distance from the nearest road: (from, to, spacing), in metres.
+# Spacings are the 3 m working grid divided or multiplied by whole numbers.
+MESH_BANDS = [
+    (2.2, 14, 1.0),  # nothing under the asphalt itself: the road's own edge lines cover it
+    (14, 45, 1.5),
+    (45, 120, 3.0),
+    (120, 300, 6.0),
+    (300, 700, 12.0),
+    (700, 1800, 24.0),
+    (1800, 4500, 48.0),
+    (4500, 1e9, 96.0),
+]
 
-def build_mesh(
-    h: np.ndarray, patch: np.ndarray, patch_lo: np.ndarray, road: dict
-) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
-    """Triangles that are small at the road and large far from it, with no cracks between sizes."""
+
+def build_mesh(h: np.ndarray, road_distance: np.ndarray, roads: Roads) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """Triangles that are small at the roads and large far from them, with no cracks between sizes."""
     log("triangulating")
-    road_xy = road["rc"] * GRID
-    tree = cKDTree(road_xy)
-    extent = np.array(h.shape) * GRID
     rng = np.random.default_rng(41)
-
-    # Each band is a grid of points kept only within a range of distances from the road.
-    bands = [(0, 22, 0.8), (22, 70, 1.8), (70, 200, 5.0), (200, 600, 13.0), (600, 1800, 28.0), (1800, 5000, 48.0), (5000, 1e9, 75.0)]
     points = []
-    lo_xy, hi_xy = road_xy.min(axis=0), road_xy.max(axis=0)
-    for near, far, spacing in bands:
-        reach = min(far, 1e6)
-        y0, y1 = max(lo_xy[0] - reach, 0), min(hi_xy[0] + reach, extent[0])
-        x0, x1 = max(lo_xy[1] - reach, 0), min(hi_xy[1] + reach, extent[1])
-        ys, xs = np.arange(y0, y1, spacing), np.arange(x0, x1, spacing)
-        grid = np.stack(np.meshgrid(ys, xs, indexing="ij"), axis=-1).reshape(-1, 2)
+    for near, far, spacing in MESH_BANDS:
+        if spacing >= GRID:
+            stride = int(round(spacing / GRID))
+            band = road_distance[::stride, ::stride]
+            rows, cols = np.where((band >= near) & (band < far))
+            grid = np.column_stack([rows * stride, cols * stride]).astype(np.float64) * GRID
+        else:
+            # Finer than the working grid: several points inside each cell near the band.
+            per_cell = int(round(GRID / spacing))
+            rows, cols = np.where((road_distance >= near - GRID * 1.5) & (road_distance < far + GRID * 1.5))
+            offsets = (np.arange(per_cell) + 0.5) / per_cell - 0.5
+            grid = np.concatenate([np.column_stack([rows + dy, cols + dx]) * GRID for dy in offsets for dx in offsets])
+            exact, _ = roads.nearest(grid[:, 0], grid[:, 1], reach=far + GRID * 3)
+            # The coarser bands are picked by distance to the centre of the cell a road sample falls in,
+            # which can be a couple of metres out; the fine ones overlap them by that much.
+            grid = grid[(exact >= near) & (exact < far + (2.0 if far >= 45 else 0.0))]
         # A little jitter stops long straight seams from showing where two spacings meet.
-        grid = grid + rng.uniform(-0.18, 0.18, grid.shape) * spacing
-        dist, _ = tree.query(grid, distance_upper_bound=far + spacing)
-        points.append(grid[(dist >= near) & (dist < far)])
-    # The road's own edges, so the cut for the road is sharp exactly where the asphalt ends.
-    tangent = np.gradient(road_xy, axis=0)
-    tangent /= np.linalg.norm(tangent, axis=1, keepdims=True)
-    normal = np.column_stack([-tangent[:, 1], tangent[:, 0]])
-    for offset in (-(ROAD_HALF_WIDTH + SHOULDER), -ROAD_HALF_WIDTH, 0.0, ROAD_HALF_WIDTH, ROAD_HALF_WIDTH + SHOULDER):
-        points.append(road_xy + normal * offset)
+        points.append(grid + rng.uniform(-0.18, 0.18, grid.shape) * spacing)
+    # The roads' own edges, so the cut for a road is sharp exactly where the asphalt ends.
+    for route in roads.routes:
+        xy = route["rc"] * GRID
+        tangent = np.gradient(xy, axis=0)
+        tangent /= np.linalg.norm(tangent, axis=1, keepdims=True)
+        normal = np.column_stack([-tangent[:, 1], tangent[:, 0]])
+        for offset in (-(ROAD_HALF_WIDTH + SHOULDER), -ROAD_HALF_WIDTH, 0.0, ROAD_HALF_WIDTH, ROAD_HALF_WIDTH + SHOULDER):
+            points.append(xy + normal * offset)
+    extent = np.array(h.shape) * GRID
     xy = np.clip(np.vstack(points), 0, extent - GRID)
 
-    # Heights: the detailed patch near the road, the island grid elsewhere, blended at the patch edge.
-    island_z = sample(h, xy[:, 0] / GRID, xy[:, 1] / GRID, order=1)
-    pr = (xy[:, 0] / GRID - patch_lo[0]) * GRID / PATCH
-    pc = (xy[:, 1] / GRID - patch_lo[1]) * GRID / PATCH
-    inside = (pr >= 0) & (pr <= patch.shape[0] - 1) & (pc >= 0) & (pc <= patch.shape[1] - 1)
-    patch_z = sample(patch, np.clip(pr, 0, patch.shape[0] - 1), np.clip(pc, 0, patch.shape[1] - 1), order=1)
-    edge = np.minimum.reduce([pr, patch.shape[0] - 1 - pr, pc, patch.shape[1] - 1 - pc]) * PATCH
-    weight = np.where(inside, np.clip(edge / 30.0, 0, 1), 0.0)
-    z = island_z * (1 - weight) + patch_z * weight
-
+    z, distance = ground_at(h, roads, xy[:, 0], xy[:, 1])
     keep = z > -12.0  # the sea hides everything deeper
-    xy, z = xy[keep], z[keep]
+    xy, z, distance = xy[keep], z[keep], distance[keep]
+    log(f"  {len(xy):,} points")
     triangles = Delaunay(xy).simplices.astype(np.uint32)
     # Drop triangles that lie wholly under water, and slivers along the outer hull.
-    tz = z[triangles]
     txy = xy[triangles]
     longest = np.max(np.linalg.norm(txy - np.roll(txy, 1, axis=1), axis=2), axis=1)
-    triangles = triangles[(tz.max(axis=1) > -6.0) & (longest < 400.0)]
-    # Delaunay does not promise a winding; make every triangle face up (counter-clockwise seen from above).
-    a, b, c = (xy[triangles[:, i]] for i in range(3))
-    # In world axes x = east (cols), z = south (rows); up-facing means (b-a) x (c-a) has negative y... check by sign.
-    cross = (b[:, 1] - a[:, 1]) * (c[:, 0] - a[:, 0]) - (b[:, 0] - a[:, 0]) * (c[:, 1] - a[:, 1])
-    flip = cross < 0
-    triangles[flip] = triangles[flip][:, [0, 2, 1]]
+    triangles = triangles[(z[triangles].max(axis=1) > -6.0) & (longest < 400.0)]
 
-    origin = road_xy[0]
-    position = np.column_stack([xy[:, 1] - origin[1], z, xy[:, 0] - origin[0]]).astype(np.float32)
-
-    # Smooth normals: each vertex takes the area-weighted average of the triangles around it.
+    position = np.column_stack([xy[:, 1] - roads.origin[1], z, xy[:, 0] - roads.origin[0]]).astype(np.float32)
+    # Make every triangle face up, then give each vertex the area-weighted average of the faces around it.
     pa, pb, pc = (position[triangles[:, i]].astype(np.float64) for i in range(3))
     face = np.cross(pb - pa, pc - pa)
-    face[face[:, 1] < 0] *= -1  # every triangle faces up
+    down = face[:, 1] < 0
+    triangles[down] = triangles[down][:, [0, 2, 1]]
+    face[down] *= -1
     normal = np.zeros(position.shape, np.float64)
     for i in range(3):
         np.add.at(normal, triangles[:, i], face)
     normal /= np.maximum(np.linalg.norm(normal, axis=1, keepdims=True), 1e-9)
-
-    road_distance = tree.query(xy)[0].astype(np.float32)
-    log(f"mesh: {len(position):,} vertices, {len(triangles):,} triangles")
-    return position, triangles, normal.astype(np.float32), road_distance
+    log(f"  {len(position):,} vertices, {len(triangles):,} triangles")
+    return position, triangles, normal.astype(np.float32), distance.astype(np.float32)
 
 
 # ============================================================================ 5. output
@@ -528,67 +813,103 @@ def write_maps(h: np.ndarray, shadow: np.ndarray, sky: np.ndarray, colour: np.nd
     return {"width": size[0], "height": size[1]}
 
 
-def write_preview(h: np.ndarray, shadow: np.ndarray, colour: np.ndarray, road: dict) -> None:
+ROUTE_COLOURS = {"loop": (255, 200, 40), "climb": (255, 70, 40)}
+
+
+def write_preview(h: np.ndarray, routes: list[dict], shadow: np.ndarray | None = None, colour: np.ndarray | None = None) -> None:
     """A top-down picture for checking the result by eye."""
     coarse = h[::2, ::2]
-    lava, cinder, dust = colour[..., 0], colour[..., 1], colour[..., 2]
-    base = np.array([0.36, 0.31, 0.27])
-    rgb = (
-        base[None, None, :] * (1 - lava[..., None] * 0.6)
-        + cinder[..., None] * np.array([0.22, 0.02, -0.04])
-        + dust[..., None] * np.array([0.18, 0.15, 0.10])
-    )
+    rgb = np.broadcast_to(np.array([0.36, 0.31, 0.27]), coarse.shape + (3,)).copy()
+    if colour is not None:
+        lava, cinder, dust = colour[..., 0], colour[..., 1], colour[..., 2]
+        rgb = (
+            rgb * (1 - lava[..., None] * 0.6)
+            + cinder[..., None] * np.array([0.22, 0.02, -0.04])
+            + dust[..., None] * np.array([0.18, 0.15, 0.10])
+        )
     gy, gx = np.gradient(coarse, GRID * 2)
     normal = np.dstack([-gx, np.ones_like(gx), -gy])
     normal /= np.linalg.norm(normal, axis=2, keepdims=True)
-    lit = np.clip(normal @ sun_vector(), 0, 1) * shadow
+    lit = np.clip(normal @ sun_vector(), 0, 1) * (shadow if shadow is not None else 1.0)
     rgb = rgb * (0.35 + 1.5 * lit[..., None])
     rgb = np.where((coarse > 0)[..., None], rgb, np.array([0.05, 0.16, 0.24]))
     image = (np.clip(rgb, 0, 1) ** (1 / 2.2) * 255).astype(np.uint8)
-    for r, c in (road["rc"] / 2).astype(int):
-        image[r - 1 : r + 2, c - 1 : c + 2] = (255, 60, 40)
+    for route in routes:
+        for r, c in (route["rc"] / 2).astype(int):
+            image[r - 2 : r + 3, c - 2 : c + 3] = ROUTE_COLOURS.get(route["id"], (255, 255, 255))
     full = Image.fromarray(image)
     full.resize((full.width // 2, full.height // 2), Image.Resampling.LANCZOS).save(OUT / "preview.png")
-    centre = (road["rc"].mean(axis=0) / 2).astype(int)
-    half = 260
-    full.crop((centre[1] - half, centre[0] - half, centre[1] + half, centre[0] + half)).resize(
-        (1040, 1040), Image.Resampling.NEAREST
-    ).save(OUT / "preview_road.png")
+    every = np.vstack([route["rc"] for route in routes]) / 2
+    lo = np.maximum(every.min(axis=0).astype(int) - 60, 0)
+    hi = every.max(axis=0).astype(int) + 60
+    full.crop((lo[1], lo[0], hi[1], hi[0])).save(OUT / "preview_roads.png")
 
 
 def main() -> None:
+    routes_only = "--routes-only" in sys.argv
     OUT.mkdir(parents=True, exist_ok=True)
-    island = load_island()
-    h = refine(island)
+    h = refine(load_island())
     log(f"island: {h.shape[1] * GRID / 1000:.1f} by {h.shape[0] * GRID / 1000:.1f} km, peak {h.max():.0f} m")
-    road = lay_out_road(h)
-    h = carve(h, np.zeros(2), GRID, road)
-    patch, patch_lo = detail_patch(h, road)
-    rocks, blocks = scatter_props(patch, patch_lo, road)
+
+    terrain = Terrain(h)
+    loop_line, junction = lay_out_loop(terrain)
+    loop = finish_route(terrain, loop_line, "loop", "Coastal loop", closed=True)
+    # The climb leaves the finished loop where it passes closest to the chosen junction.
+    at = int(np.argmin(np.hypot(*(loop["rc"] - junction).T)))
+    heading = unit(loop["rc"][(at + 5) % len(loop["rc"])] - loop["rc"][at - 5])
+    climb_line = lay_out_climb(terrain, loop["rc"][at].copy(), heading)
+    climb = finish_route(terrain, climb_line, "climb", "Volcano climb", closed=False, start_z=float(loop["z"][at]))
+    routes = [loop, climb]
+    problems = check_routes(routes)
+    if routes_only:
+        write_preview(h, routes)
+        log(f"wrote the preview only: {OUT / 'preview.png'}")
+    if problems:
+        sys.exit("the routes are out of bounds:\n  " + "\n  ".join(problems))
+    if routes_only:
+        return
+
+    roads = Roads(routes)
+    h, road_distance = carve_grid(h, roads)
+    rocks, blocks = scatter_props(h, road_distance, roads)
     shadow, sky = bake_light(h)
     colour = bake_colour(h, sky)
-    position, triangles, normal, road_distance = build_mesh(h, patch, patch_lo, road)
+    position, triangles, normal, distance = build_mesh(h, road_distance, roads)
     maps = write_maps(h, shadow, sky, colour)
-    write_preview(h, shadow, colour, road)
+    write_preview(h, routes, shadow, colour)
 
-    origin = road["rc"][0] * GRID  # metres (south, east) of the world origin within the island
     position.tofile(OUT / "terrain.pos.f32")
     normal.tofile(OUT / "terrain.nrm.f32")
-    road_distance.tofile(OUT / "terrain.road.f32")
+    distance.tofile(OUT / "terrain.road.f32")
     triangles.astype(np.uint32).tofile(OUT / "terrain.idx.u32")
-    centre = np.column_stack(
-        [road["rc"][:, 1] * GRID - origin[1], road["z"], road["rc"][:, 0] * GRID - origin[0]]
-    ).astype(np.float32)
-    centre.tofile(OUT / "road.xyz.f32")
     rocks.tofile(OUT / "rocks.f32")
     blocks.tofile(OUT / "blocks.f32")
+    route_entries = []
+    for route in routes:
+        centre = np.column_stack(
+            [route["rc"][:, 1] * GRID - roads.origin[1], route["z"], route["rc"][:, 0] * GRID - roads.origin[0]]
+        ).astype(np.float32)
+        file = f"route-{route['id']}.xyz.f32"
+        centre.tofile(OUT / file)
+        route_entries.append(
+            {
+                "id": route["id"],
+                "name": route["name"],
+                "closed": route["closed"],
+                "centreline": file,
+                "pointCount": int(len(centre)),
+                "spacingM": float(route["step"]),
+                "lengthM": float(route["length"]),
+            }
+        )
+    route_entries[1]["startsAt"] = {"route": "loop", "distanceM": float(at * loop["step"])}
 
     world = {
-        "version": 1,
+        "version": 2,
         "island": {
             # World coordinates of the island's north-west corner, and its size, for mapping the island images.
-            "minX": float(-origin[1]),
-            "minZ": float(-origin[0]),
+            "minX": float(-roads.origin[1]),
+            "minZ": float(-roads.origin[0]),
             "sizeX": float(h.shape[1] * GRID),
             "sizeZ": float(h.shape[0] * GRID),
             "peakM": float(h.max()),
@@ -602,13 +923,8 @@ def main() -> None:
             "vertexCount": int(len(position)),
             "triangleCount": int(len(triangles)),
         },
-        "road": {
-            "centreline": "road.xyz.f32",
-            "pointCount": int(len(centre)),
-            "spacingM": ROAD_STEP,
-            "halfWidthM": ROAD_HALF_WIDTH,
-            "shoulderM": SHOULDER,
-        },
+        "routes": route_entries,
+        "road": {"halfWidthM": ROAD_HALF_WIDTH, "shoulderM": SHOULDER},
         "props": {
             "rocks": "rocks.f32",
             "rockCount": int(len(rocks)),

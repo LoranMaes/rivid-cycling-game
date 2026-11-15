@@ -15,36 +15,21 @@
 - [x] **End-of-ride summary.** `RideSummaryScreen.tsx`. Leaving a ride of more than 5 s shows it; shorter rides go straight home.
 - [x] **.FIT export.** `client/src/ride/fit.ts`, our own encoder (file id, timer events, records, lap, session marked as a virtual ride, activity). Tests read every file back with Garmin's decoder and check its checksums and values. No GPS positions, as the design says.
 
+- [x] **Task A, the world tool for long routes.** `tools/world/build.py` works along the roads: relief from a noise function of position, cut and fill at points against the nearest road sample, the 3 m island grid carved along every route for the baked maps, a mesh in distance bands (1 m at the road to 96 m far away), rocks and blocks along all routes.
+- [x] **Task B, the two routes.** Coastal loop 9.34 km (23 to 40 m, within 3.5%); Volcano climb 8.46 km from a junction on the loop to the crater rim (39 to 607 m, 6.7% on average, 9.5% at most, six hairpins). The tool prints each route's figures and fails outside its limits. `world.json` version 2 lists the routes.
+- [x] **Task C, routes in the client.** `createRoute(..., closed)`; the ride goes round a loop and turns at the ends of the climb; route choice on the start screen; a road mesh per route; terrain in tiles (`world/tiles.ts`) and rocks in cells near the rider (`world/chunks.ts`, `world/props.ts`); viewpoints and the flow recaptured on both routes.
+- [x] **Task D, finish.** Resolution safety net (`ride/resolution.ts`). Branch review: see the hand-over.
+
+Rulings made on the way:
+
+- The climb ends at 607 m after 8.46 km, not above 700 m after about 10 km: the southern rim is 614 m high and the higher eastern rim is too far from the loop. Costs a shorter climb than designed.
+- The loop's limit is 3.5%, with nine tenths of it within 2%: the coast is not level enough for 2% throughout without long embankments.
+- Roads are surveyed on ground smoothed over 55 m, not 80 m: at 80 m the road cut 13 m deep through the rim.
+- The junction is two overlapping strips, the climb's given a depth offset so they do not flicker. Not "drawn cleanly"; listed in `docs/known-issues.md`.
+- A route's "climbing" on the start screen is every rise added up, not highest minus lowest, so the loop shows what a lap costs.
+
 ## Still to do
 
-### Task A: The world tool for long routes
-
-The tool builds a 0.75 m grid of ground over the bounding box of the road. That works for 1 km and cannot work for 20 km. Change it to work along the road:
-
-- [ ] Evaluate small-scale relief at points (a noise function of position) instead of on a grid, so mesh vertices, rocks and blocks can be placed anywhere without a patch.
-- [ ] Cut and fill at points: for a vertex near the road, clamp its height between the cut and fill slopes from the nearest road sample.
-- [ ] Keep the island-wide 3 m grid for the baked maps, carved along every route.
-- [ ] Rocks and blocks along all routes, in chunks so the client can draw only those near the rider.
-
-### Task B: Lay out the two routes
-
-- [ ] **Coastal Loop:** about 10 km, gradients mostly within 2%, closed. Follow a low contour around part of the island and close it with a return leg.
-- [ ] **Volcano Climb:** leaves the loop at a junction, about 10 km at 6 to 7% and never above 10%, to a summit above 700 m, by traverses and hairpins. The current stretch becomes part of it.
-- [ ] The tool prints each route's length, climb and gradient range and fails if a limit is broken.
-- [ ] `world.json` lists the routes; each has its own centreline file.
-
-### Task C: Routes in the client
-
-- [ ] `Route` for a closed loop (distance wraps) and for an out-and-back climb (the rider turns at the summit).
-- [ ] Start screen: choose the route, each with its length, climb and profile.
-- [ ] Road meshes for every route; the junction drawn cleanly.
-- [ ] Draw only the rocks, blocks and near shadows around the rider.
-- [ ] Screenshots from fixed points on both routes; check the frame rate along both.
-
-### Task D: Finish
-
-- [ ] A resolution safety net: lower the render scale when frames run long, raise it again when there is room.
-- [ ] Review the branch, fix what it finds, update the docs.
 - [ ] Checkpoint 3 with Loran: both routes start to finish on the trainer, a drop and reconnect mid-ride, a .FIT upload.
 
 ## Review Focus

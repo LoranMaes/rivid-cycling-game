@@ -30,8 +30,12 @@ export interface RideState {
   gradePct: number;
   /** Seconds of riding, not counting stalled frames. */
   elapsedS: number;
-  /** 1 riding out, -1 riding back. The stretch is ridden back and forth. */
+  /** 1 riding out, -1 riding back. A road with two ends is ridden back and forth; a loop only ever forwards. */
   direction: 1 | -1;
+  /** Every metre covered so far, whichever way. */
+  riddenM: number;
+  /** Times round a loop completed. Stays 0 on a road with two ends. */
+  lap: number;
 }
 
 export interface Ride {
@@ -45,13 +49,16 @@ export interface Ride {
 
 /** @param startDistanceM where on the route to begin; out-of-range values are brought onto the route */
 export function createRide(route: Route, params: RideParams, startDistanceM = 0): Ride {
-  const start = Number.isFinite(startDistanceM) ? Math.min(Math.max(startDistanceM, 0), route.length) : 0;
+  const furthest = route.closed ? route.length - 1e-6 : route.length;
+  const start = Number.isFinite(startDistanceM) ? Math.min(Math.max(startDistanceM, 0), furthest) : 0;
   const state: RideState = {
     distanceM: start,
     speedMps: 0,
     gradePct: route.at(start).gradePct,
     elapsedS: 0,
     direction: 1,
+    riddenM: 0,
+    lap: 0,
   };
   let owed = 0;
 
@@ -69,14 +76,25 @@ export function createRide(route: Route, params: RideParams, startDistanceM = 0)
     state.gradePct = route.at(state.distanceM).gradePct * state.direction;
     const speed = stepSpeed(state.speedMps, powerW, state.gradePct, 0, params, STEP_S);
     state.speedMps = Math.min(speed, allowedSpeed());
+    const before = state.distanceM;
     state.distanceM += state.speedMps * STEP_S * state.direction;
     state.elapsedS += STEP_S;
+    if (route.closed) {
+      state.riddenM += state.distanceM - before;
+      // Round again.
+      if (state.distanceM >= route.length) {
+        state.distanceM -= route.length;
+        state.lap += 1;
+      }
+      return;
+    }
     // At either end the rider stops, turns, and sets off again.
     if (state.distanceM >= route.length || state.distanceM <= 0) {
       state.distanceM = Math.min(Math.max(state.distanceM, 0), route.length);
       state.direction = state.distanceM <= 0 ? 1 : -1;
       state.speedMps = 0;
     }
+    state.riddenM += Math.abs(state.distanceM - before);
   }
 
   return {

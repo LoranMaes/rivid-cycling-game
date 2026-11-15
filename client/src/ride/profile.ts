@@ -8,6 +8,12 @@ export interface ElevationProfile {
   maxM: number;
 }
 
+/**
+ * The least height difference a profile graph spans, in metres. Without it a road that rises and
+ * falls a few metres would be drawn as tall as a mountain pass.
+ */
+export const MIN_PROFILE_RANGE_M = 100;
+
 /** The route's height at `count` evenly spaced distances, from start to end. */
 export function elevationProfile(route: Route, count: number): ElevationProfile {
   const points = Array.from({ length: count }, (_, i) => {
@@ -52,21 +58,30 @@ export function routeOutline(route: Route, count: number): OutlinePoint[] {
 }
 
 export interface RouteSummary {
+  id: string;
   name: string;
+  /** A loop, ridden round and round, rather than a road with two ends. */
+  closed: boolean;
   lengthM: number;
-  /** Metres gained from the lowest point to the highest. */
+  /** Metres of climbing from start to end: every rise added up, descents ignored. */
   climbM: number;
+  /** The climbing spread over the whole length. */
   averageGradePct: number;
   maxGradePct: number;
   profile: ElevationProfile;
 }
 
 /** What a rider wants to know about a route before starting. */
-export function summariseRoute(route: Route, name: string): RouteSummary {
+export function summariseRoute(route: Route, id: string, name: string): RouteSummary {
   const profile = elevationProfile(route, 160);
-  const climbM = profile.maxM - profile.minM;
+  const climbM = profile.points.reduce(
+    (sum, point, i) => sum + Math.max(point.elevationM - (profile.points[i - 1]?.elevationM ?? point.elevationM), 0),
+    0,
+  );
   return {
+    id,
     name,
+    closed: route.closed,
     lengthM: route.length,
     climbM,
     averageGradePct: route.length > 0 ? (climbM / route.length) * 100 : 0,

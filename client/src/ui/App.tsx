@@ -3,7 +3,7 @@ import { useCallback, useEffect, useState } from "preact/hooks";
 import { createLocalProfileStore, type Profile, type ProfileStore } from "../profile/profile";
 import type { RouteSummary } from "../ride/profile";
 import type { LinkStatus, TrainerLink } from "../trainer/link";
-import { loadRouteSummary } from "../world/loadRouteSummary";
+import { loadRouteSummaries } from "../world/loadRouteSummary";
 import { DevicesScreen } from "./DevicesScreen";
 import { DevOverlay } from "./DevOverlay";
 import { HomeScreen } from "./HomeScreen";
@@ -27,8 +27,10 @@ export interface AppProps {
   Ride?: ComponentType<RideViewProps>;
   /** Where on the route a ride starts (?s=metres). For development and screenshots. */
   startAtM?: number;
-  /** Reads the route's facts for the start screen. Replaceable for tests. */
-  loadSummary?: () => Promise<RouteSummary>;
+  /** The route to ride (?route=id). The rider can choose another on the start screen. */
+  routeId?: string | null;
+  /** Reads the routes' facts for the start screen. Replaceable for tests. */
+  loadSummaries?: () => Promise<RouteSummary[]>;
   /** Where the rider's profile is kept. */
   profileStore?: ProfileStore;
   /** Hands a finished file to the browser to save. */
@@ -42,7 +44,8 @@ export function App({
   start = "home",
   Ride = RideView,
   startAtM = 0,
-  loadSummary = loadRouteSummary,
+  routeId: firstRouteId = null,
+  loadSummaries = loadRouteSummaries,
   profileStore = defaultProfileStore,
   saveFile = downloadFile,
 }: AppProps) {
@@ -56,19 +59,23 @@ export function App({
     setScreen(finished ? "summary" : "home");
   }, []);
   const [overlayOpen, setOverlayOpen] = useState(false);
-  const [summary, setSummary] = useState<RouteSummary | Error | null>(null);
+  const [routes, setRoutes] = useState<RouteSummary[] | Error | null>(null);
+  const [routeId, setRouteId] = useState<string | null>(firstRouteId);
+  /** The route to ride: the one chosen if the world has it, otherwise the world's first. */
+  const known = Array.isArray(routes) ? routes : [];
+  const ridingId = known.find((route) => route.id === routeId)?.id ?? known[0]?.id ?? routeId;
   const goHome = useCallback(() => setScreen("home"), []);
 
   useEffect(() => {
     let current = true;
-    loadSummary().then(
-      (loaded) => current && setSummary(loaded),
-      (error: unknown) => current && setSummary(error instanceof Error ? error : new Error(String(error))),
+    loadSummaries().then(
+      (loaded) => current && setRoutes(loaded),
+      (error: unknown) => current && setRoutes(error instanceof Error ? error : new Error(String(error))),
     );
     return () => {
       current = false;
     };
-  }, [loadSummary]);
+  }, [loadSummaries]);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent): void => {
@@ -88,7 +95,7 @@ export function App({
           {BANNERS[status]}
         </p>
       )}
-      {showing === "ride" && <Ride link={link} onExit={leaveRide} startAtM={startAtM} profile={profile} />}
+      {showing === "ride" && <Ride link={link} onExit={leaveRide} startAtM={startAtM} profile={profile} routeId={ridingId} />}
       {showing === "summary" && result && <RideSummaryScreen result={result} saveFile={saveFile} onDone={goHome} />}
       {showing === "profile" && (
         <ProfileScreen
@@ -105,7 +112,9 @@ export function App({
       {showing === "home" && (
         <HomeScreen
           link={link}
-          summary={summary}
+          routes={routes}
+          routeId={ridingId}
+          onChooseRoute={setRouteId}
           profile={profile}
           onRide={() => setScreen("ride")}
           onDevices={() => setScreen("devices")}
