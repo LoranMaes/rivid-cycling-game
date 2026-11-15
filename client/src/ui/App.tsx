@@ -1,5 +1,6 @@
 import type { ComponentType } from "preact";
 import { useCallback, useEffect, useMemo, useState } from "preact/hooks";
+import { DEFAULT_RELAY_URL } from "../multiplayer/config";
 import { normaliseRoomCode } from "../multiplayer/protocol";
 import { CLEAR_SKY, WEATHER_PRESETS, type WeatherSource } from "../world/weather";
 import { createLocalProfileStore, type Profile, type ProfileStore } from "../profile/profile";
@@ -52,8 +53,7 @@ export interface AppProps {
 
 const defaultProfileStore = createLocalProfileStore();
 const defaultSettingsStore = createLocalSettingsStore();
-/** A relay on this computer (`cargo run -p relay`). A hosted one is given with ?relay=wss://… */
-export const DEFAULT_RELAY_URL = "ws://127.0.0.1:8787";
+export { DEFAULT_RELAY_URL };
 
 export function App({
   link,

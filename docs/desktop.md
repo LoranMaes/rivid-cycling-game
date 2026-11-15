@@ -18,7 +18,9 @@ updating are prepared but have never run; [what is not verified](#what-is-not-ve
 | `pnpm --filter rivid-desktop icons` | Draws the icons again from `client/public/favicon.svg`. |
 
 `RIVID_BRIDGE_ARGS="--sim --no-ble" pnpm desktop:dev` rides without a trainer and without asking
-for Bluetooth. The variable works with the packaged app too.
+for Bluetooth. `RIVID_BRIDGE_BIN` and `RIVID_CLIENT_DIR` point a checkout at another bridge or
+another built game. The packaged app ignores all three: with its signature and its Bluetooth and
+microphone permissions, nothing in the environment may change what it runs or serves.
 
 `pnpm desktop:build` needs the world: run `pnpm assets:fetch` and `pnpm world:build` once first.
 It builds the game with Vite alone, without the type check that `pnpm --filter client build` runs.

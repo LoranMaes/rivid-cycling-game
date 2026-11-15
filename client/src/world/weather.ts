@@ -6,7 +6,8 @@
 // licensed CC BY 4.0, so "Weather data by Open-Meteo.com" belongs wherever the game gives credit.
 //
 // Only the island's own coordinates are sent. Nothing about the rider goes out: no position, no
-// account, no cookies, not even the address of the page asking.
+// account, no cookies, no referrer. (A browser still names the site that is asking, in the Origin
+// header, and the service sees the IP address the request comes from, as any server does.)
 //
 // The answer covers the last hour or two and the next day, hour by hour. It is kept (also across
 // reloads) and read off for the moment being shown, so the weather changes smoothly while riding
@@ -62,6 +63,8 @@ export const OPEN_METEO_URL =
 
 /** The service is asked again no sooner than this after the last time, whether that worked or not. */
 export const REFRESH_MS = 15 * 60_000;
+/** An answer not here after this long is given up on, so that a stalled connection cannot stop the asking for good. */
+export const REQUEST_TIMEOUT_MS = 15_000;
 /** A known hour still counts this long before the first and after the last one. */
 const EDGE_MS = 45 * 60_000;
 const STORAGE_KEY = "rivid.weather.v1";
@@ -268,17 +271,31 @@ export function createWeatherSource(options: WeatherSourceOptions = {}): Weather
     kept = { ...kept, askedAtMs: nowMs };
     keep();
     asking = (async () => {
+      const patience = new AbortController();
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const tooLate = new Promise<never>((_, reject) => {
+        timer = setTimeout(() => {
+          patience.abort();
+          reject(new Error("the weather service did not answer"));
+        }, REQUEST_TIMEOUT_MS);
+      });
       try {
-        // No cookies and no referrer: the service learns the island's coordinates and nothing else.
-        const response = await ask(OPEN_METEO_URL, { credentials: "omit", referrerPolicy: "no-referrer" });
-        const report = response.ok ? readOpenMeteo(await response.json(), nowMs) : null;
+        // No cookies and no referrer: the service learns the island's coordinates and little else.
+        const answer = (async () => {
+          const response = await ask(OPEN_METEO_URL, { credentials: "omit", referrerPolicy: "no-referrer", signal: patience.signal });
+          return response.ok ? readOpenMeteo(await response.json(), nowMs) : null;
+        })();
+        // Raced as well as aborted: a stand-in for fetch, or a body that stalls, may ignore the signal.
+        answer.catch(() => {});
+        const report = await Promise.race([answer, tooLate]);
         if (report) {
           kept = { askedAtMs: nowMs, report };
           keep();
         }
       } catch {
-        // Offline, blocked, or not an answer: keep what is known; the forecast hours still serve.
+        // Offline, blocked, too slow, or not an answer: keep what is known; the forecast hours still serve.
       } finally {
+        clearTimeout(timer);
         asking = null;
       }
     })();

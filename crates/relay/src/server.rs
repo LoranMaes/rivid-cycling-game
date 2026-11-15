@@ -44,6 +44,10 @@ const SHUTDOWN_GRACE: Duration = Duration::from_secs(2);
 const STATE_ALLOWANCE: (f64, f64) = (5.0, STATE_HZ * 1.2);
 const CHAT_ALLOWANCE: (f64, f64) = (5.0, 0.5);
 const SIGNAL_ALLOWANCE: (f64, f64) = (300.0, 20.0);
+/// Signalling in bytes, as (burst, per second). Starting calls with a full room is well under
+/// 100 kB (an audio offer or answer is a few kB, a candidate a few hundred bytes); without this, the
+/// message allowance alone would let one rider push megabytes at another.
+const SIGNAL_BYTES_ALLOWANCE: (f64, f64) = (256.0 * 1024.0, 16.0 * 1024.0);
 /// Joins are slow on purpose: each failed one is a guess at a room code.
 const JOIN_ALLOWANCE: (f64, f64) = (5.0, 0.2);
 /// Everything a connection sends counts against this one; going over it ends the connection.
@@ -252,6 +256,7 @@ struct Client<'a> {
     states: Bucket,
     chats: Bucket,
     signals: Bucket,
+    signal_bytes: Bucket,
     joins: Bucket,
 }
 
@@ -268,6 +273,7 @@ impl<'a> Client<'a> {
             states: bucket(STATE_ALLOWANCE),
             chats: bucket(CHAT_ALLOWANCE),
             signals: bucket(SIGNAL_ALLOWANCE),
+            signal_bytes: bucket(SIGNAL_BYTES_ALLOWANCE),
             joins: bucket(JOIN_ALLOWANCE),
         }
     }
@@ -367,7 +373,8 @@ impl<'a> Client<'a> {
                 return None;
             }
         };
-        if text.len() > MAX_PLAIN_MESSAGE_BYTES && !message.is_signal() {
+        let size = text.len();
+        if size > MAX_PLAIN_MESSAGE_BYTES && !message.is_signal() {
             self.error(ErrorCode::BadRequest, format!("only signal messages may exceed {MAX_PLAIN_MESSAGE_BYTES} bytes"));
             return None;
         }
@@ -404,8 +411,8 @@ impl<'a> Client<'a> {
                     self.error(ErrorCode::BadRequest, "a signal cannot be addressed to its sender");
                     return None;
                 }
-                if !self.signals.take(now) {
-                    self.error(ErrorCode::RateLimited, "too many signalling messages");
+                if !self.signals.take(now) || !self.signal_bytes.take_n(size as f64, now) {
+                    self.error(ErrorCode::RateLimited, "too much signalling");
                     return None;
                 }
                 let delivered = self.shared.rooms.lock().expect("rooms lock").signal(&seat.room, &seat.id, &to, data);
@@ -439,7 +446,8 @@ impl<'a> Client<'a> {
         let joined = self.shared.rooms.lock().expect("rooms lock").join(&room, name.clone(), self.outbox.clone(), now_ms());
         match joined {
             Ok(seat) => {
-                tracing::info!(rider = %seat.id, %name, room = %self.shared.room_tag(&room), riders = seat.riders, "rider joined");
+                // The name stays out of the log: it is the rider's, not the relay's to keep.
+                tracing::info!(rider = %seat.id, room = %self.shared.room_tag(&room), riders = seat.riders, "rider joined");
                 self.seat = Some(seat);
             }
             Err(refusal) => self.error(refusal.code(), refusal.message()),

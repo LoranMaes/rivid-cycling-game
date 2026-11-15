@@ -68,6 +68,12 @@ describe("placeRiders", () => {
     expect(placed).toEqual([]);
   });
 
+  it("leaves out a rider whose road is named after something every object has, instead of failing", () => {
+    for (const route of ["constructor", "toString", "__proto__", "hasOwnProperty"]) {
+      expect(placeRiders(new Map([["a", pose(10, { route })]]), roster, routes, me)).toEqual([]);
+    }
+  });
+
   it("carries the fading of a rider who has gone quiet", () => {
     const placed = placeRiders(new Map([["a", pose(160, { opacity: 0.4 })]]), roster, routes, me);
     expect(placed[0]?.opacity).toBe(0.4);

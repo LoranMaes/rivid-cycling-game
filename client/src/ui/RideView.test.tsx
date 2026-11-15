@@ -421,6 +421,8 @@ describe("riding together", () => {
   function room() {
     const sent: RiderState[] = [];
     const left = { times: 0 };
+    /** Set to make the next report to the room throw. */
+    const faults = { next: false };
     const roster = signal<readonly RosterEntry[]>([]);
     const peers = signal<readonly Peer[]>([]);
     const session: Session = {
@@ -431,7 +433,13 @@ describe("riding together", () => {
       roster,
       chat: signal([]),
       now: () => performance.now(),
-      send: (state) => void sent.push({ ...state }),
+      send: (state) => {
+        if (faults.next) {
+          faults.next = false;
+          throw new Error("the room failed");
+        }
+        sent.push({ ...state });
+      },
       sendChat: () => false,
       sendSignal: () => false,
       onSignal: () => () => {},
@@ -443,16 +451,16 @@ describe("riding together", () => {
       return session;
     };
     /** Puts Ann on the road, 300 m along, riding at 8 m/s. */
-    const annArrives = (): void => {
+    const annArrives = (route = "coast"): void => {
       roster.value = [{ id: "a", name: "Ann", colour: 3 }];
-      const state = { route: "coast", distanceM: 300, direction: 1 as const, speedMps: 8, powerW: 180, cadenceRpm: 85, heartRateBpm: null, paused: false, t: 0 };
+      const state = { route, distanceM: 300, direction: 1 as const, speedMps: 8, powerW: 180, cadenceRpm: 85, heartRateBpm: null, paused: false, t: 0 };
       peers.value = [{ id: "a", name: "Ann", colour: 3, state, receivedAt: performance.now() }];
     };
     const everyoneLeaves = (): void => {
       roster.value = [];
       peers.value = [];
     };
-    return { sent, left, joined, joinGroup, annArrives, everyoneLeaves };
+    return { sent, left, faults, joined, joinGroup, annArrives, everyoneLeaves };
   }
 
   async function ridingIn(group: ReturnType<typeof room>) {
@@ -485,9 +493,39 @@ describe("riding together", () => {
     pass(20);
     const now = group.sent.at(-1);
     expect(group.sent.length).toBeGreaterThan(600);
-    expect(now).toMatchObject({ route: "coast", direction: 1, powerW: 200, cadenceRpm: 90, heartRateBpm: 140, paused: false });
+    expect(now).toMatchObject({ route: "coast", direction: 1, powerW: 200, cadenceRpm: 90, paused: false });
     expect(now?.distanceM).toBeGreaterThan(50);
     expect(now?.speedMps).toBeGreaterThan(3);
+  });
+
+  it("keeps the rider's heart rate to itself", async () => {
+    const group = room();
+    await ridingIn(group);
+    pass(5);
+    expect(text("hud-heart-rate")).toContain("140");
+    expect(group.sent.every((state) => state.heartRateBpm === null)).toBe(true);
+  });
+
+  it("rides on when another rider claims a road that is not one", async () => {
+    const group = room();
+    await ridingIn(group);
+    pass(2);
+    for (const route of ["constructor", "__proto__", "toString"]) {
+      act(() => group.annArrives(route));
+      pass(3);
+    }
+    expect(text("hud-time")).toBe("0:10");
+    expect(world.added).toHaveLength(0);
+  });
+
+  it("rides on after a frame in which something failed", async () => {
+    const group = room();
+    await ridingIn(group);
+    pass(2);
+    group.faults.next = true;
+    expect(() => vi.advanceTimersByTime(100)).toThrow("the room failed");
+    pass(4);
+    expect(text("hud-time")).toBe("0:06");
   });
 
   it("tells the room when the rider has paused", async () => {

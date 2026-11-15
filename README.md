@@ -74,8 +74,9 @@ cargo run -p relay            # on this computer, port 8787
 ```
 
 On the start screen choose **New room** and pass the code on, or type a code and **Join**. A link
-works too: `http://localhost:5173/?room=K7QF2M` (add `&relay=wss://your.host` for a relay
-elsewhere). See [docs/multiplayer.md](docs/multiplayer.md) for the protocol, privacy notes and what
+works too: `http://localhost:5173/?room=K7QF2M` (add `&relay=ws://127.0.0.1:9000` for a
+relay on another port of this computer; a relay elsewhere is set when building, with
+`VITE_RELAY_URL=wss://your.host`). See [docs/multiplayer.md](docs/multiplayer.md) for the protocol, privacy notes and what
 hosting a relay for friends needs.
 
 The island keeps the real time and weather of the place it is modelled on, Fogo in Cape Verde

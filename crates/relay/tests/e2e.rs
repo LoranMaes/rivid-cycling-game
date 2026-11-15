@@ -445,6 +445,31 @@ async fn oversized_messages_are_refused() {
 }
 
 #[tokio::test]
+async fn signalling_has_a_budget_in_bytes_so_one_rider_cannot_swamp_another() {
+    let relay = start().await;
+    let (mut a, _) = Client::join(&relay.url, "ABCD", "A").await;
+    let (mut b, _) = Client::join(&relay.url, "ABCD", "B").await;
+    a.recv_type("joined").await;
+
+    // Forty large signals in a row: far fewer messages than the allowance, far more bytes than a call needs.
+    let big = "s".repeat(12_000);
+    for _ in 0..40 {
+        a.send(json!({"v": 1, "type": "signal", "to": b.id, "data": {"sdp": big}})).await;
+    }
+    assert_eq!(a.recv_type("error").await["code"], "rateLimited");
+    let delivered = b.collect(Duration::from_millis(500)).await;
+    let bytes: usize = delivered.iter().map(|message| message.to_string().len()).sum();
+    assert!(bytes <= 300_000, "{bytes} bytes got through");
+    assert!(delivered.len() >= 10, "an ordinary call's worth must still pass, only {} did", delivered.len());
+
+    // Being over the budget is not being thrown out: small signals pass again once it refills.
+    tokio::time::sleep(Duration::from_millis(1200)).await;
+    a.collect(Duration::from_millis(100)).await;
+    a.send(json!({"v": 1, "type": "signal", "to": b.id, "data": {"candidate": "c"}})).await;
+    assert_eq!(b.recv().await["data"]["candidate"], "c");
+}
+
+#[tokio::test]
 async fn a_flood_ends_the_connection() {
     let relay = start().await;
     let (mut a, _) = Client::join(&relay.url, "ABCD", "A").await;

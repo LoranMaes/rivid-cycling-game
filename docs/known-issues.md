@@ -115,6 +115,32 @@ Nobody has ridden any of this on a real trainer, and nobody has listened to the 
 - Ride: the camera pitches into the road over the last 2 m before turning round at either end.
 - Hub: an FTMS device without a Control Point cannot connect at all.
 
+## From the review of the third round, 2026-11-15
+
+Fixed: a rider naming a road that is not one could stop everyone else's ride; a failing frame ended
+the ride's loop; heart rate was sent to the room; a link could choose the relay; voice named a
+public STUN server by default; one rider could push megabytes of signalling at another; the weather
+request had no timeout; the packaged app took its bridge, game and bridge arguments from the
+environment; the relay logged display names. Still open:
+
+- Voice works between riders on the same network only until a build names STUN and TURN servers
+  (`VITE_ICE_SERVERS`). That is the price of naming no outside service by default.
+- Voice keeps at most 8 connections. In a bigger room with voice on, the pairs past that never
+  connect, also not when a place frees up. The panel offers Mute, not a way to switch voice off
+  again, and a refused microphone cannot be tried again without leaving the ride.
+- "Nearby" is the listener's doing: the microphone goes to every rider with voice on, and distance
+  only sets the volume. A changed client could listen to the whole room.
+- Room codes are the only lock. Short ones can be guessed, and 64 connections fill the relay; the
+  test named for guessing covers only a full relay.
+- The client's end-to-end test of the relay uses whatever `target/debug/relay` is there and skips
+  without one, so it can pass against an old build. `cargo test -p relay` is the real check.
+- Desktop: when the bridge restarts on another port, or the page crashes, the page reloads and a
+  ride in progress is lost.
+- Desktop: the packaged app cannot be started with simulated devices any more
+  (`RIVID_BRIDGE_ARGS` counts in a checkout only), so trying it without a trainer needs a checkout.
+- Not reviewed: the shaders, the cockpit and rider geometry, the clouds, the sound's inner parts,
+  the style sheet, and most test bodies.
+
 ## Not yet verified on hardware
 
 All of `crates/trainer-core/src/ble.rs`. `docs/checkpoint-1.md` is the test for it.

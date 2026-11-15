@@ -50,6 +50,14 @@ export interface PlacedRider {
 }
 
 /**
+ * The road with this id, or nothing. Ids arrive from other riders, so a name every object answers
+ * to ("constructor", "__proto__") must not be mistaken for a road.
+ */
+export function roadNamed<T>(routes: Readonly<Record<string, T>>, id: string): T | undefined {
+  return Object.hasOwn(routes, id) ? routes[id] : undefined;
+}
+
+/**
  * Where to draw the other riders now.
  * @param poses this frame's poses from the peer tracker, by rider id
  * @param roster who is in the room
@@ -64,7 +72,7 @@ export function placeRiders(
   const placed: (PlacedRider & { route: string; along: number; direction: 1 | -1 })[] = [];
   for (const entry of roster) {
     const pose = poses.get(entry.id);
-    const route = pose && routes[pose.route];
+    const route = pose && roadNamed(routes, pose.route);
     if (!pose || !route) continue;
     const at = route.at(pose.distanceM);
     const direction = pose.direction;

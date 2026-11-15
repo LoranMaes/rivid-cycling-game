@@ -32,10 +32,11 @@ export function proximityGain(distanceM: number): number {
 }
 
 /**
- * A public STUN server, used unless others are given. It sees this rider's IP address (that is its
- * job: telling a browser what address the internet sees it at) and nothing else.
+ * No outside server unless some are given: a STUN server learns the rider's IP address, so naming
+ * one is for whoever hosts the game (see `iceServersFrom`). Without one, voice connects riders on
+ * the same network.
  */
-export const DEFAULT_ICE_SERVERS: RTCIceServer[] = [{ urls: "stun:stun.cloudflare.com:3478" }];
+export const DEFAULT_ICE_SERVERS: RTCIceServer[] = [];
 
 /** Voice connections kept at once. A mesh costs an encoder and an upload per peer. */
 export const DEFAULT_MAX_LINKS = 8;

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import overcastEvening from "./fixtures/open-meteo-overcast-evening.json";
 import rainyNight from "./fixtures/open-meteo-rainy-night.json";
 import {
@@ -10,6 +10,7 @@ import {
   rainStrength,
   readOpenMeteo,
   REFRESH_MS,
+  REQUEST_TIMEOUT_MS,
   type Weather,
   WEATHER_PRESETS,
   weatherAt,
@@ -181,7 +182,7 @@ describe("createWeatherSource", () => {
     const source = createWeatherSource({ fetch: online.fetch, storage: null });
     await source.refresh(evening);
     expect(online.calls[0]?.url).toBe(OPEN_METEO_URL);
-    expect(online.calls[0]?.init).toEqual({ credentials: "omit", referrerPolicy: "no-referrer" });
+    expect(online.calls[0]?.init).toEqual({ credentials: "omit", referrerPolicy: "no-referrer", signal: expect.any(AbortSignal) });
   });
 
   it("asks at most once every fifteen minutes, however often it is read", async () => {
@@ -208,6 +209,31 @@ describe("createWeatherSource", () => {
     expect(offline.calls).toBe(1);
     await source.refresh(later(16));
     expect(offline.calls).toBe(2);
+  });
+
+  it("gives up on an answer that never comes, and asks again later", async () => {
+    vi.useFakeTimers();
+    try {
+      const signals: (AbortSignal | null | undefined)[] = [];
+      const stalled = (_url: string, init?: RequestInit) => {
+        signals.push(init?.signal);
+        return new Promise<never>(() => {});
+      };
+      const source = createWeatherSource({ fetch: stalled, storage: null });
+      let done = false;
+      void source.refresh(evening).then(() => void (done = true));
+      await vi.advanceTimersByTimeAsync(REQUEST_TIMEOUT_MS - 1);
+      expect(done).toBe(false);
+      await vi.advanceTimersByTimeAsync(2);
+      expect(done).toBe(true);
+      // The request itself is called off, not just forgotten.
+      expect(signals[0]?.aborted).toBe(true);
+      expect(source.at(later(1))).toEqual(CLEAR_SKY);
+      void source.refresh(later(16));
+      expect(signals).toHaveLength(2);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("treats an error from the service, or nonsense, as no answer", async () => {

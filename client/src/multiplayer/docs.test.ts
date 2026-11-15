@@ -48,8 +48,11 @@ describe("docs/multiplayer.md", () => {
   });
 
   it("says where a rider's IP address goes with voice on", () => {
-    const [server] = DEFAULT_ICE_SERVERS;
-    expect(doc).toContain(String(server?.urls));
-    expect(doc).toMatch(/IP address is sent to the STUN server/);
+    // No outside server is named unless a build is given one, and the document says so.
+    expect(DEFAULT_ICE_SERVERS).toEqual([]);
+    expect(doc).toContain("VITE_ICE_SERVERS");
+    expect(doc).toMatch(/no STUN or TURN server unless the build names one/);
+    expect(doc).toMatch(/IP address is sent to that STUN server/);
+    expect(doc).not.toContain("stun.cloudflare.com");
   });
 });

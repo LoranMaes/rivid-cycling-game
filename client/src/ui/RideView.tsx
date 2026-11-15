@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { createRideAudio, type RideAudio, type RideSoundState } from "../audio";
 import { Logo } from "../brand/Logo";
-import { type GroupChoice, type PlacedRider, placeRiders, riderColour } from "../multiplayer/group";
+import { iceServersFrom } from "../multiplayer/config";
+import { type GroupChoice, type PlacedRider, placeRiders, riderColour, roadNamed } from "../multiplayer/group";
 import { createPeerTracker } from "../multiplayer/peers";
 import { createSession, type Session } from "../multiplayer/session";
 import { createVoice } from "../multiplayer/voice";
@@ -352,9 +353,9 @@ export function RideView({
 
       // Riding together: this rider's place goes to the room, and the others' places come back.
       const session = group ? joinGroup({ url: group.url, room: group.room, name: profile.name || NAMELESS }) : null;
-      const tracker = session ? createPeerTracker((id) => routes[id]) : null;
+      const tracker = session ? createPeerTracker((id) => roadNamed(routes, id)) : null;
       // Voice is by distance: riders close by are heard. It asks for the microphone only when switched on.
-      const voice = session ? createVoice({ session }) : null;
+      const voice = session ? createVoice({ session, iceServers: iceServersFrom(import.meta.env.VITE_ICE_SERVERS as string | undefined) }) : null;
       cleanups.push(() => {
         voice?.dispose();
         session?.leave();
@@ -384,6 +385,8 @@ export function RideView({
       let frames = 0;
       const frame = (now: number): void => {
         if (stopped) return;
+        // Asked for first, so that a frame in which something fails is not the last one.
+        frameRequest = requestAnimationFrame(frame);
         const dt = (now - last) / 1000;
         last = now;
         frameMs += (dt * 1000 - frameMs) * 0.05;
@@ -433,7 +436,8 @@ export function RideView({
             speedMps: ride.state.speedMps,
             powerW: telemetry?.powerW ?? 0,
             cadenceRpm: telemetry?.cadenceRpm ?? 0,
-            heartRateBpm: telemetry?.heartRateBpm ?? null,
+            // Heart rate stays on this computer: nothing in the room shows it.
+            heartRateBpm: null,
             paused: held || ride.state.paused,
           });
           others = placeRiders(tracker.update(session.peers.peek(), session.now()), session.roster.peek(), routes, here);
@@ -574,7 +578,6 @@ export function RideView({
             onMute,
           });
         }
-        frameRequest = requestAnimationFrame(frame);
       };
       setLoaded(null);
       frameRequest = requestAnimationFrame(frame);

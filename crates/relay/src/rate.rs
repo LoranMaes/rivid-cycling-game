@@ -18,13 +18,18 @@ impl Bucket {
 
     /// Takes one token. `false` means the sender is over its rate.
     pub fn take(&mut self, now: Instant) -> bool {
+        self.take_n(1.0, now)
+    }
+
+    /// Takes `count` tokens together, or none. `false` means the sender is over its rate.
+    pub fn take_n(&mut self, count: f64, now: Instant) -> bool {
         let elapsed = now.saturating_duration_since(self.filled_at).as_secs_f64();
         self.tokens = (self.tokens + elapsed * self.per_second).min(self.capacity);
         self.filled_at = now;
-        if self.tokens < 1.0 {
+        if self.tokens < count {
             return false;
         }
-        self.tokens -= 1.0;
+        self.tokens -= count;
         true
     }
 }
@@ -46,6 +51,17 @@ mod tests {
         assert!(!bucket.take(start + Duration::from_millis(400)), "0.8 of a token is not a token");
         assert!(bucket.take(start + Duration::from_millis(500)));
         assert!(!bucket.take(start + Duration::from_millis(500)));
+    }
+
+    #[test]
+    fn several_tokens_are_taken_together_or_not_at_all() {
+        let start = Instant::now();
+        let mut bucket = Bucket::new(10.0, 2.0, start);
+        assert!(bucket.take_n(6.0, start));
+        assert!(!bucket.take_n(6.0, start), "only 4 are left");
+        assert!(bucket.take_n(4.0, start), "a refusal takes nothing");
+        assert!(!bucket.take_n(2.5, start + Duration::from_secs(1)));
+        assert!(bucket.take_n(2.0, start + Duration::from_secs(1)));
     }
 
     #[test]

@@ -277,7 +277,7 @@ that it went out, and carries the text as everyone else sees it.
 | Message size | 16 kB for `signal`, 2 kB for anything else | `badRequest`; over 16 kB the connection is closed (code 1009) |
 | `state` | 10 a second (a burst of 5, then 12 a second, to forgive a timer that runs fast) | dropped silently |
 | `chat` | 5 at once, then one every 2 seconds | `rateLimited`, dropped |
-| `signal` | 300 at once, then 20 a second | `rateLimited`, dropped |
+| `signal` | 300 at once, then 20 a second; and in bytes, 256 kB at once, then 16 kB a second | `rateLimited`, dropped |
 | `join` attempts | 5, then one every 5 seconds | `rateLimited`, connection closed |
 | All messages together | 400 at once, then 60 a second | `rateLimited`, connection closed |
 | Time to join | about 10 seconds after connecting | connection closed (code 1008) |
@@ -347,18 +347,23 @@ The messages voice sends through `signal` all carry `"voice": 1`:
 What a rider gives away by joining a room, and to whom:
 
 - **To everyone in the room:** the display name, and many times a second the road, position, speed,
-  power, cadence and heart rate. Heart rate is health data. A client that should not share it can
-  send `null`.
+  power and cadence. Heart rate is health data and nothing in the room shows it, so the game always
+  sends `null` for it; the field stays in the protocol for a later, opt-in use.
 - **To the relay:** all of the above, the chat, and the rider's IP address. The relay writes none of
-  it to disk. Its log lines carry the display name, the rider id and a per-run tag for the room;
-  never the room code, the chat, positions or IP addresses. A proxy in front of it will usually log
+  it to disk. Its log lines carry the rider id and a per-run tag for the room; never the display
+  name, the room code, the chat, positions or IP addresses. A proxy in front of it will usually log
   IP addresses of its own accord.
-- **With voice on:** the rider's **IP address is sent to the STUN server** (by default
-  `stun:stun.cloudflare.com:3478`, a public server run by Cloudflare; `createVoice({ iceServers })`
-  changes it) **and to every other rider in the room who has voice on**. That is how two browsers
-  connect directly, and an IP address gives away roughly where someone is. The audio itself is
-  encrypted between the two browsers and never reaches the relay. A rider who does not switch voice
-  on reveals no address to other riders.
+- **Which relay:** the one the build was made for (`VITE_RELAY_URL`), or one on this computer. A
+  link can name a relay with `?relay=` only if it is on this computer (`127.0.0.1`, `localhost`),
+  so a link passed on cannot send a rider's name and ride to somebody else's server. Development
+  builds take any relay from the address.
+- **With voice on:** the rider's IP address goes **to every other rider in the room who has voice
+  on**. That is how two browsers connect directly, and an IP address gives away roughly where
+  someone is. Voice uses no STUN or TURN server unless the build names one in `VITE_ICE_SERVERS`
+  (a JSON list, as WebRTC takes it); without one, voice connects riders on the same network only.
+  With one, the rider's IP address is sent to that STUN server too. The audio itself is encrypted
+  between the two browsers and never reaches the relay. A rider who does not switch voice on
+  reveals no address to other riders.
 - **On the wire:** `ws://` is not encrypted. That is fine on one machine; over the internet the
   relay must sit behind TLS (`wss://`), see below.
 
@@ -411,11 +416,12 @@ The relay is one small program with no database. A handful of friends needs:
    other websites from using the relay through a visitor's browser. It is not a lock: a program
    that is not a browser can claim any origin, or none.
 4. **A way to keep it running**: a systemd unit or a container. It exits cleanly on TERM.
-5. **For voice, usually nothing more.** Two riders at home behind ordinary routers connect directly
-   with the help of the public STUN server. Behind stricter networks (some mobile and company
-   networks, carrier-grade NAT) a direct connection is impossible and voice needs a **TURN server**
-   that carries the audio: run coturn next to the relay and pass it as
-   `createVoice({ iceServers: [{ urls: "turn:turn.example.com:3478", username, credential }] })`.
+5. **For voice, a STUN server, and often a TURN server.** The game names no outside server by
+   itself. Two riders at home behind ordinary routers can connect directly once a STUN server tells
+   each browser its public address; behind stricter networks (some mobile and company networks,
+   carrier-grade NAT) a direct connection is impossible and voice needs a **TURN server** that
+   carries the audio. Run coturn next to the relay (it does both) and build the game with
+   `VITE_ICE_SERVERS='[{"urls":"stun:turn.example.com:3478"},{"urls":"turn:turn.example.com:3478","username":"...","credential":"..."}]'`.
    A TURN server carries real traffic (around 30 to 50 kbit/s per talking pair) and needs
    credentials that are not baked into a public page.
 

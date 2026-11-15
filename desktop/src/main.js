@@ -11,6 +11,7 @@ import { BridgeSupervisor } from "./bridge.js";
 import { OUTSIDE_ORIGINS } from "./config.js";
 import { createLog } from "./log.js";
 import { installMenu } from "./menu.js";
+import { developerOverride } from "./overrides.js";
 import { bridgeBinary, clientDir } from "./paths.js";
 import { lockDown } from "./security.js";
 import { createStaticHandler, HOST, ORIGIN, SCHEME } from "./static.js";
@@ -166,10 +167,10 @@ async function main() {
     return app.quit();
   }
 
-  // Simulated devices and no Bluetooth for a test; RIVID_BRIDGE_ARGS for trying things out,
-  // for example RIVID_BRIDGE_ARGS="--sim --no-ble".
+  // Simulated devices and no Bluetooth for a test; RIVID_BRIDGE_ARGS for trying things out in a
+  // checkout, for example RIVID_BRIDGE_ARGS="--sim --no-ble". The packaged app ignores it.
   let onBridgeLine = null;
-  const extraArgs = smoke ? ["--sim", "--no-ble"] : (process.env.RIVID_BRIDGE_ARGS ?? "").split(/\s+/).filter(Boolean);
+  const extraArgs = smoke ? ["--sim", "--no-ble"] : (developerOverride("RIVID_BRIDGE_ARGS", { packaged: app.isPackaged }) ?? "").split(/\s+/).filter(Boolean);
   supervisor = new BridgeSupervisor({
     binary: bridgeBinary(),
     origin: pageOrigin,

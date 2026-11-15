@@ -3,6 +3,7 @@
 import { app } from "electron";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { developerOverride } from "./overrides.js";
 
 const desktopDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -17,7 +18,8 @@ export function bridgeFileName(platform = process.platform) {
 
 /** The bridge program: inside the app's resources when packaged, staged by scripts/prepare.mjs otherwise. */
 export function bridgeBinary() {
-  if (process.env.RIVID_BRIDGE_BIN) return path.resolve(process.env.RIVID_BRIDGE_BIN);
+  const override = developerOverride("RIVID_BRIDGE_BIN", { packaged: app.isPackaged });
+  if (override) return path.resolve(override);
   const folder = app.isPackaged
     ? path.join(process.resourcesPath, "bridge")
     : path.join(desktopDir, "stage", "bridge", `${osName()}-${process.arch}`);
@@ -26,6 +28,7 @@ export function bridgeBinary() {
 
 /** The built game: inside the app's resources when packaged, client/dist otherwise. */
 export function clientDir() {
-  if (process.env.RIVID_CLIENT_DIR) return path.resolve(process.env.RIVID_CLIENT_DIR);
+  const override = developerOverride("RIVID_CLIENT_DIR", { packaged: app.isPackaged });
+  if (override) return path.resolve(override);
   return app.isPackaged ? path.join(process.resourcesPath, "client") : path.resolve(desktopDir, "..", "client", "dist");
 }
