@@ -10,10 +10,10 @@ import Logo from "../ui/Logo.astro";
 <header class="pointer-events-none fixed inset-x-0 top-0 z-40 px-[calc(var(--spacing-frame)+0.5rem)] pt-[calc(var(--spacing-frame)+0.5rem)]">
   <nav
     aria-label="Main"
-    class="pointer-events-auto mx-auto flex max-w-[84rem] items-center gap-4 rounded-full border border-ink/15 bg-surface/30 py-2 ps-5 pe-2 backdrop-blur-xl transition-[background-color,border-color,box-shadow] duration-500 ease-out-soft data-[condensed]:border-line data-[condensed]:bg-surface/85 data-[condensed]:shadow-[0_12px_40px_-12px_rgb(0_0_0/0.5)]"
+    class="pointer-events-auto mx-auto flex max-w-[84rem] items-center gap-4 rounded-full lg:grid lg:grid-cols-[1fr_auto_1fr] border border-ink/15 bg-surface/30 py-2 ps-5 pe-2 backdrop-blur-xl transition-[background-color,border-color,box-shadow] duration-500 ease-out-soft data-[condensed]:border-line data-[condensed]:bg-surface/85 data-[condensed]:shadow-[0_12px_40px_-12px_rgb(0_0_0/0.5)]"
     data-site-nav
   >
-    <a href="#top" class="me-auto rounded-full text-step-1" aria-label={nav.homeLabel}><Logo /></a>
+    <a href="#top" class="me-auto justify-self-start rounded-full text-step-1" aria-label={nav.homeLabel}><Logo /></a>
     <ul class="hidden items-center gap-1 lg:flex">
       {
         nav.links.map((link) => (
@@ -25,7 +25,7 @@ import Logo from "../ui/Logo.astro";
         ))
       }
     </ul>
-    <Button href={nav.cta.href} class="hidden sm:inline-flex" data-focus-form>{nav.cta.label}</Button>
+    <Button href={nav.cta.href} class="hidden justify-self-end sm:inline-flex" data-focus-form>{nav.cta.label}</Button>
     <button
       type="button"
       class="grid size-11 place-items-center rounded-full bg-ink/10 text-step-1 text-ink transition-colors hover:bg-ink/20 lg:hidden"

@@ -16,7 +16,7 @@ interface Props {
   /** The largest image above the fold: load it first. */
   priority?: boolean;
   /** Encoder quality, 1–100. Lower suits pictures that sit under a dark scrim. */
-  quality?: number;
+  quality?: number | undefined;
   class?: string;
   /** Classes for the inner <img>, e.g. object-fit and position. */
   imgClass?: string;

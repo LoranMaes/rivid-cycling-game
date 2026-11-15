@@ -40,7 +40,9 @@ test("pricing shows the three plans in order with the founding offer marked", ()
 });
 
 test("the comparison names prices once and dates them", () => {
-  expect(html.match(/€19\.99/g)).toHaveLength(1);
+  // Zwift and Rouvy both list €19.99, once each, both inside the comparison.
+  expect(html.match(/€19\.99/g)).toHaveLength(2);
+  expect(html.indexOf("€19.99")).toBeGreaterThan(html.indexOf('id="compare-title"'));
   expect(html).toContain("checked 15 November 2026");
   expect(html).toMatch(/<table[\s\S]*<caption/);
 });
@@ -71,4 +73,25 @@ test("the close and the footer carry the form, the contact and the legal placeho
 test("each route card draws its real profile with a label", () => {
   expect(html).toMatch(/aria-label="Coastal loop: 9\.3 km, 38 m of climbing"/);
   expect(html).toMatch(/aria-label="Volcano climb: 8\.5 km, 568 m of climbing"/);
+});
+
+test("competitors are named only inside the comparison", () => {
+  const start = html.indexOf('id="compare-title"');
+  const end = html.indexOf('id="pricing"');
+  for (const match of html.matchAll(/Zwift|Rouvy/g)) {
+    expect(match.index).toBeGreaterThan(start);
+    expect(match.index).toBeLessThan(end);
+  }
+});
+
+test("sulphur stays on the action and the rider: no plan card is filled with it", () => {
+  const pricing = html.slice(html.indexOf('id="pricing"'), html.indexOf('id="roadmap"'));
+  for (const card of pricing.match(/<li[^>]*rounded-card[^>]*>/g) ?? []) expect(card).not.toMatch(/\bbg-accent\b/);
+});
+
+test("nothing sits above the hero headline", () => {
+  const hero = html.slice(html.indexOf("data-hero"), html.indexOf('id="hero-title"'));
+  // A paragraph or a pill before the h1 would be a kicker (the picture's <picture> tag doesn't count).
+  expect(hero).not.toMatch(/<p[\s>]/);
+  expect(hero).not.toMatch(/rounded-full[^"]*py-\[0\.45em\]/);
 });

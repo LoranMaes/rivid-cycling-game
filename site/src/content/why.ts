@@ -1,9 +1,9 @@
 export const why = {
   quote: "Riding indoors deserves a world worth looking at.",
   paragraphs: [
-    "Zwift showed that an evening on the trainer could feel like riding somewhere, and its community proves it every night. The worlds still look like a game from another decade, and the subscription keeps climbing.",
+    "The first virtual worlds showed that an evening on the trainer could feel like riding somewhere, and their communities prove it every night. They were drawn for the computers of their day, and they still look it.",
     "Video apps went the other way. They film real roads and play the footage back at your speed. You can't turn off the route, the light never changes, and the picture stutters when you slow down on a climb.",
-    "A photorealistic world drawn live was out of reach when those apps started. Today's computers can do it. Rivid renders a real-looking island as you ride, lets you ride it the way you ride outside, and costs half of what the big names charge.",
+    "A photorealistic world drawn live was out of reach when those apps started. Today's computers can do it. Rivid renders a real-looking island as you ride, lets you ride it the way you ride outside, and keeps the price fair.",
     "We start with one island and two roads, built properly. Riding together, races and workouts follow, and early riders vote on the order.",
   ],
   points: [

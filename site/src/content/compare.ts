@@ -16,7 +16,7 @@ export const compare = {
   ] satisfies { label: string; values: [Cell, Cell, Cell] }[],
   prices: [
     { name: "Zwift", perMonth: "€19.99", note: "Zwift Plus €29.99" },
-    { name: "Rouvy", perMonth: "$19.99", note: "single plan" },
+    { name: "Rouvy", perMonth: "€19.99", note: "single plan" },
     { name: "Rivid", perMonth: "€9.99", note: "founding riders €69 a year" },
   ],
   checkedOn: "2026-11-15",

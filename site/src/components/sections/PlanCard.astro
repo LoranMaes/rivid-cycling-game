@@ -14,21 +14,21 @@ const { plan } = Astro.props;
 const loud = plan.highlighted;
 ---
 
-<Panel as="li" tone={loud ? "accent" : "dark"} class="relative flex flex-col p-[clamp(1.5rem,1.1rem+1.4vw,2.5rem)]" data-highlighted={loud ? "" : undefined}>
+<Panel as="li" tone="dark" class:list={["relative flex flex-col p-[clamp(1.5rem,1.1rem+1.4vw,2.5rem)]", loud && "border-accent bg-surface shadow-[0_0_0_1px_var(--color-accent),0_30px_80px_-30px_rgb(232_197_71/0.35)]"]} data-highlighted={loud ? "" : undefined}>
   <div class="flex items-start justify-between gap-4">
     <Heading level={3} size="sm" wide class="font-extrabold">{plan.name}</Heading>
-    {plan.badge && <span class:list={["rounded-full px-3 py-1 text-step--1 font-semibold", loud ? "bg-accent-ink text-accent" : "bg-ink/10 text-ink"]}>{plan.badge}</span>}
+    {plan.badge && <span class:list={["rounded-full px-3 py-1 text-step--1 font-semibold", loud ? "border border-accent/50 text-accent" : "bg-ink/10 text-ink"]}>{plan.badge}</span>}
   </div>
   <p class="mt-8 flex items-baseline gap-2">
-    <span class="font-wide text-step-6 leading-none font-extrabold tracking-[-0.04em] tabular-nums">{formatEur(plan.priceEur)}</span>
-    <span class:list={["text-step-0 font-semibold", loud ? "text-accent-ink/70" : "text-ink-muted"]}>a {plan.period}</span>
+    <span class:list={["font-wide text-step-6 leading-none font-extrabold tracking-[-0.04em] tabular-nums", loud && "text-accent"]}>{formatEur(plan.priceEur)}</span>
+    <span class="text-step-0 font-semibold text-ink-muted">a {plan.period}</span>
   </p>
-  <p class:list={["mt-4 max-w-[26rem]", loud ? "text-accent-ink/80" : "text-ink-muted"]}>{plan.blurb}</p>
-  <ul class:list={["mt-8 grid gap-3 border-t pt-6", loud ? "border-accent-ink/15" : "border-line"]}>
+  <p class="mt-4 max-w-[26rem] text-ink-muted">{plan.blurb}</p>
+  <ul class="mt-8 grid gap-3 border-t border-line pt-6">
     {
       plan.includes.map((item) => (
         <li class="flex gap-3">
-          <Icon name="check" class="mt-[0.2em] text-step-1" />
+          <Icon name="check" class:list={["mt-[0.2em] text-step-1", loud && "text-accent"]} />
           <span>{item}</span>
         </li>
       ))
