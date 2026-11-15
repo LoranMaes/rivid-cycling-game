@@ -28,6 +28,11 @@ export function mountEmailForms(): void {
         email.focus();
         return;
       }
+      if (!form.dataset.emailForm) {
+        // No Buttondown account connected yet: answer honestly, send nothing.
+        show(form, "unavailable", copy.messages.unavailable);
+        return;
+      }
       show(form, "sending");
       const tag = new FormData(form).get("tag") as FormTag;
       const result = await submit({ email: email.value, tag, username: form.dataset.emailForm! });

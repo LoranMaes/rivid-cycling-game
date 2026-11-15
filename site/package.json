@@ -15,7 +15,8 @@
     "@astrojs/sitemap": "^3.7.5",
     "@fontsource-variable/archivo": "^5.3.0",
     "@rivid/brand": "workspace:*",
-    "astro": "~7.4.12"
+    "astro": "~7.4.12",
+    "gsap": "^3.15.1"
   },
   "devDependencies": {
     "@astrojs/check": "^0.9.12",

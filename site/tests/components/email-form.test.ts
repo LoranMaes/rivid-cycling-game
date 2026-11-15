@@ -7,10 +7,11 @@ beforeAll(async () => {
   container = await AstroContainer.create();
 });
 
-test("renders unavailable without a username", async () => {
+test("without a username the form stays usable but posts nowhere", async () => {
   const html = await container.renderToString(EmailForm, { props: { tag: "hero", username: "" } });
-  expect(html).toMatch(/<input[^>]+type="email"[^>]*disabled/);
-  expect(html).toContain("Sign-up opens soon.");
+  // The attribute, not Tailwind's `disabled:` variant in a class name.
+  expect(html).not.toMatch(/<(input|button)[^>]*\sdisabled(?=[\s>=])/);
+  expect(html).toContain('data-state="unavailable"');
   expect(html).not.toContain("undefined");
   expect(html).not.toMatch(/action="/);
 });
