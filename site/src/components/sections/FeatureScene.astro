@@ -1,0 +1,87 @@
+---
+// What Rivid does, as one scene. On wide screens with motion allowed, the picture holds the
+// screen while short captions scroll past and each one swaps it for the next (scripts/motion/
+// scene.ts). On phones it is a row of cards you swipe through. Without a script, or with reduced
+// motion, every caption simply has its own picture.
+import { features, type Feature } from "../../content/features";
+import { loops, stills } from "../../content/media";
+import { sections } from "../../content/sections";
+import Container from "../ui/Container.astro";
+import Heading from "../ui/Heading.astro";
+import LoopVideo from "../ui/LoopVideo.astro";
+import Picture from "../ui/Picture.astro";
+
+const media = (feature: Feature) => (feature.loop ? loops[feature.loop] : null);
+---
+
+<section aria-labelledby="features-title" class="pb-section" data-scene>
+  <Container>
+    <Heading level={2} id="features-title" size="lg" class="max-w-[16ch]">{sections.features.title}</Heading>
+  </Container>
+
+  <!-- Phones and tablets: swipe through the cards. -->
+  <ol class="mt-10 flex snap-x snap-mandatory gap-4 overflow-x-auto px-gutter pb-4 [scrollbar-width:none] lg:hidden" aria-label="What Rivid does" tabindex="0">
+    {
+      features.map((feature) => (
+        <li class="w-[min(82vw,26rem)] shrink-0 snap-center">
+          <figure class="overflow-hidden rounded-card border border-line">
+            {media(feature) ? (
+              <LoopVideo sources={[...media(feature)!.sources.filter((s) => !s.media?.includes("aspect"))]} poster={stills[feature.image]} alt={feature.alt} when="visible" sizes="82vw" class="relative aspect-[16/10]" />
+            ) : (
+              <Picture src={stills[feature.image]} alt={feature.alt} sizes="82vw" imgClass="block aspect-[16/10] h-auto w-full object-cover" />
+            )}
+          </figure>
+          <h3 class="mt-4 text-step-1 font-semibold">{feature.title}</h3>
+          <p class="mt-1 text-step--1 text-ink-muted">{feature.body}</p>
+        </li>
+      ))
+    }
+  </ol>
+
+  <!-- Wide screens: the scene. -->
+  <Container class="hidden lg:block">
+    <div class="relative mt-16 grid grid-cols-12 gap-12">
+      <ol class="col-span-5 grid">
+        {
+          features.map((feature, i) => (
+            <li class="flex min-h-[72svh] flex-col justify-center py-12 transition-opacity duration-500 ease-out-soft" data-step={i}>
+              <figure class="mb-8 overflow-hidden rounded-card border border-line [.is-scene_&]:hidden">
+                <Picture src={stills[feature.image]} alt={feature.alt} sizes="40vw" imgClass="block h-auto w-full" />
+              </figure>
+              <h3 class="font-wide text-step-4 leading-[1.02] font-extrabold tracking-[-0.035em]">{feature.title}</h3>
+              <p class="mt-4 max-w-[28rem] text-step-1 text-ink-muted">{feature.body}</p>
+            </li>
+          ))
+        }
+      </ol>
+      <div class="col-span-7 hidden [.is-scene_&]:block">
+        <div class="sticky top-[22svh]">
+          <div class="relative aspect-video w-full overflow-hidden rounded-frame border border-line bg-surface-raised">
+            {
+              features.map((feature, i) =>
+                media(feature) ? (
+                  <LoopVideo
+                    sources={[...media(feature)!.sources.filter((s) => !s.media)]}
+                    poster={stills[feature.image]}
+                    alt={feature.alt}
+                    when="manual"
+                    sizes="55vw"
+                    class="absolute inset-0"
+                    data-scene-media={i}
+                  />
+                ) : (
+                  <div class="absolute inset-0" data-scene-media={i}>
+                    <Picture src={stills[feature.image]} alt={feature.alt} sizes="55vw" class="absolute inset-0" imgClass="size-full object-cover" />
+                  </div>
+                ),
+              )
+            }
+          </div>
+          <div class="absolute -start-8 top-0 h-full w-px bg-line" aria-hidden="true">
+            <span class="absolute start-1/2 top-0 size-[0.75rem] -translate-x-1/2 rounded-full bg-accent shadow-[0_0_0_5px_color-mix(in_oklab,var(--color-accent)_25%,transparent)]" data-scene-rider></span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </Container>
+</section>

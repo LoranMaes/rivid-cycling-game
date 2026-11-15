@@ -1,7 +1,8 @@
 ---
 // A route's elevation profile as the ride display draws it: one bar per stretch, coloured by its
-// gradient, with the road's line on top. With `rider`, the sulphur rider dot travels along the
-// road as the profile scrolls through view; without JavaScript it waits at the start.
+// gradient, with the road's line on top. The motion script (scripts/motion/profiles.ts) raises the
+// bars, draws the line and sends the sulphur rider dot up the road as the profile scrolls through
+// view; without it the profile simply stands, the rider at the start.
 import { profileBars, profilePath, scaledPoints } from "../../lib/profile-path";
 
 interface Props {
@@ -29,12 +30,12 @@ const fill = {
 } as const;
 ---
 
-<div class:list={["relative", className]} data-profile-rider={rider ? JSON.stringify(track) : undefined}>
+<div class:list={["relative", className]} data-profile={rider ? JSON.stringify(track) : ""}>
   <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" role="img" aria-label={label} class="block size-full overflow-visible">
     <g opacity="0.92">
-      {bars.map((bar) => <rect x={bar.x} y={bar.y} width={bar.width + 0.6} height={bar.height} class={fill[bar.band]} />)}
+      {bars.map((bar) => <rect x={bar.x} y={bar.y} width={bar.width + 0.6} height={bar.height} class={fill[bar.band]} data-profile-bar />)}
     </g>
-    <path d={line} fill="none" stroke="currentColor" stroke-width="2" vector-effect="non-scaling-stroke" stroke-linejoin="round" />
+    <path d={line} fill="none" stroke="currentColor" stroke-width="2" vector-effect="non-scaling-stroke" stroke-linejoin="round" data-profile-line />
   </svg>
   {
     rider && (
@@ -47,12 +48,3 @@ const fill = {
     )
   }
 </div>
-
-{
-  rider && (
-    <script>
-      import { mountProfileRiders } from "../../scripts/profile-rider";
-      mountProfileRiders();
-    </script>
-  )
-}

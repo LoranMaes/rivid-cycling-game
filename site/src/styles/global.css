@@ -139,11 +139,24 @@
 }
 
 /*
-  Motion: one grammar, used in three places. The hero's parts rise into place as the page opens;
-  each picture from the game settles as it scrolls into view; the rider dot travels the profiles
-  (scripts/profile-rider.ts). Everything is visible by default: without support for scroll-driven
-  animation, or with reduced motion, nothing waits to appear.
+  Motion. The first viewport moves with CSS alone, so it never waits for a script: the headline's
+  words rise out of their masks and the hero's parts follow. Everything below the fold is animated
+  by GSAP (src/scripts/motion/), loaded after the page. Content is visible by default: without a
+  script, or with reduced motion, nothing waits to appear.
 */
+.reveal-word {
+  display: inline-block;
+  overflow: clip;
+  overflow-clip-margin: 0.1em;
+  padding-block-end: 0.08em;
+  margin-block-end: -0.08em;
+  vertical-align: top;
+}
+
+.reveal-word > span {
+  display: inline-block;
+}
+
 @media (prefers-reduced-motion: no-preference) {
   @keyframes rise {
     from {
@@ -152,27 +165,40 @@
     }
   }
 
+  @keyframes word-rise {
+    from {
+      translate: 0 105%;
+    }
+  }
+
+  .reveal-word > span {
+    animation: word-rise 0.9s var(--ease-out-soft) backwards;
+    animation-delay: var(--d, 0s);
+  }
+
   .intro {
     animation: rise 0.9s var(--ease-out-soft) backwards;
     animation-delay: calc(var(--intro, 0) * 110ms + 120ms);
   }
+}
 
-  @supports (animation-timeline: view()) {
-    @keyframes settle {
-      from {
-        clip-path: inset(6% 4% round var(--radius-card));
-        scale: 1.08;
-      }
-      to {
-        clip-path: inset(0 0 round var(--radius-card));
-        scale: 1;
-      }
-    }
-
-    .settle {
-      animation: settle linear both;
-      animation-timeline: view();
-      animation-range: entry 0% cover 40%;
-    }
+/* FAQ answers open and close smoothly where the browser can animate to auto height. */
+@media (prefers-reduced-motion: no-preference) {
+@supports (interpolate-size: allow-keywords) {
+  :root {
+    interpolate-size: allow-keywords;
   }
+
+  details::details-content {
+    block-size: 0;
+    overflow: clip;
+    transition:
+      block-size 0.45s var(--ease-out-soft),
+      content-visibility 0.45s allow-discrete;
+  }
+
+  details[open]::details-content {
+    block-size: auto;
+  }
+}
 }

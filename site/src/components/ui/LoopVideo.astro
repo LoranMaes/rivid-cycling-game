@@ -13,13 +13,18 @@ export interface VideoSource {
 }
 
 interface Props {
+  /** Extra data attributes for the box, e.g. data-scene-media. */
+  [data: `data-${string}`]: string | number | undefined;
   sources: VideoSource[];
   poster: ImageMetadata;
   /** A poster for screens in portrait; give the matching video sources a portrait media query. */
   portraitPoster?: ImageMetadata;
   portraitSizes?: string;
   alt: string;
-  when: "load" | "visible";
+  /** "manual": a script plays it (see playLoop in scripts/loop-video.ts). */
+  when: "load" | "visible" | "manual";
+  /** Drifts slowly as the page scrolls (scripts/motion). */
+  parallax?: boolean;
   sizes?: string;
   priority?: boolean;
   /** Poster encoder quality; see Picture. */
@@ -30,10 +35,10 @@ interface Props {
   mediaClass?: string;
 }
 
-const { sources, poster, portraitPoster, portraitSizes, alt, when, sizes = "100vw", priority = false, quality, class: className, mediaClass } = Astro.props;
+const { sources, poster, portraitPoster, portraitSizes, alt, when, parallax = false, sizes = "100vw", priority = false, quality, class: className, mediaClass, ...data } = Astro.props;
 ---
 
-<div class:list={["overflow-hidden", className]} data-loop-video={when}>
+<div class:list={["overflow-hidden", className]} data-loop-video={when} data-parallax={parallax ? "" : undefined} {...data}>
   <Picture
     src={poster}
     portrait={portraitPoster}

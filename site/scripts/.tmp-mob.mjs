@@ -1,0 +1,20 @@
+import { chromium } from "@playwright/test";
+const out = process.argv[2];
+const b = await chromium.launch({ channel: "chrome" });
+const p = await b.newPage({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
+const errors = []; p.on("pageerror", (e) => errors.push(e.message));
+await p.goto("http://localhost:4321/", { waitUntil: "networkidle" });
+await p.waitForTimeout(2000);
+const shot = async (name, sel, offset = 0) => {
+  await p.evaluate(([s, o]) => { const el = document.querySelector(s); scrollTo(0, el.getBoundingClientRect().top + scrollY + o); }, [sel, offset]);
+  await p.waitForTimeout(1500);
+  await p.screenshot({ path: `${out}/${name}.png` });
+};
+await shot("m1-what", "#ride", -40);
+await shot("m2-features", "#features-title", -80);
+await shot("m3-routes", "#routes-title", -60);
+await shot("m4-compare", "#compare-title", -60);
+await shot("m5-bars", "[data-bar]", -300);
+await shot("m6-roadmap", "#roadmap", 60);
+console.log("errors", JSON.stringify(errors), "overflow", await p.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth));
+await b.close();

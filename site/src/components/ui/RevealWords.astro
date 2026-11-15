@@ -1,0 +1,21 @@
+---
+// Text split into words at build time, each rising out of its own mask in turn. Pure CSS, so it
+// runs with the first paint and needs no script; with reduced motion the words simply stand.
+interface Props {
+  text: string;
+  /** Delay before the first word, in seconds. */
+  delay?: number;
+}
+
+const { text, delay = 0.15 } = Astro.props;
+const words = text.split(/\s+/).filter(Boolean);
+---
+
+<span class="sr-only">{text}</span><span aria-hidden="true">{
+  words.map((word, i) => (
+    <>
+      <span class="reveal-word"><span style={`--d: ${(delay + i * 0.07).toFixed(2)}s`}>{word}</span></span>
+      {i < words.length - 1 && " "}
+    </>
+  ))
+}</span>

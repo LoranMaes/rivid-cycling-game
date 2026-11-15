@@ -1,55 +1,63 @@
-// What Rivid does today, one row per thing a rider notices. Each row names a still from media.ts.
+// What Rivid does today, one step per thing a rider notices, each proven by a picture or a loop
+// from the game. Numbers come from the route data, never retyped.
 
-import type { StillId } from "./media";
+import { formatKm, formatM, formatPct } from "../lib/format";
+import { facts } from "./facts";
+import type { LoopKey, StillId } from "./media";
 
 export interface Feature {
   id: string;
   title: string;
+  /** One sentence: the page shows, the words only point. */
   body: string;
   image: StillId;
+  /** A loop from the game to play instead of the still, when the still is its poster. */
+  loop?: LoopKey;
   alt: string;
 }
 
 export const features: Feature[] = [
   {
     id: "world",
-    title: "Rock, light and tarmac that read as real",
-    body: "We built the island from real elevation data and covered it in scanned materials: basalt, ash, cracked asphalt. Film-style light and soft shadows finish the picture, and your computer draws every frame live as you ride.",
+    title: "Looks like a real place",
+    body: "Real elevation data, scanned rock and asphalt, and film-style light, drawn live as you ride.",
     image: "world",
     alt: "The road climbing between dark lava fields towards red cinder cones in late-afternoon light.",
   },
   {
     id: "light",
     title: "The sun keeps your hours",
-    body: "Ride at seven in the morning and the island wakes with you. Ride after work and you get golden hour on the coast. The sun stands where your clock says and moves while you ride.",
-    image: "light",
-    alt: "The road high on the volcano in golden evening light, curving along the slope with the sea on the horizon.",
+    body: "Ride at seven in the morning or after work: the light on the island matches your clock.",
+    image: "loop-poster",
+    loop: "loop",
+    alt: "Riding the coast road at golden hour, the sea to the right and lava fields on both sides.",
   },
   {
     id: "trainer",
     title: "Feel the road in your legs",
-    body: "Rivid sends the gradient under your wheels to your smart trainer, up to the steepest grade it can simulate. The coast road rolls. The volcano climb holds 6.7% and peaks at 9.5%. You shift your own gears to keep your cadence.",
-    image: "winding",
-    alt: "The climb seen from above, the road winding up the volcano's flank towards the crater in evening light.",
+    body: `Your trainer gets the gradient: the climb holds ${formatPct(facts.climb.averageGradePct)} and peaks at ${formatPct(facts.climb.maxGradePct)}.`,
+    image: "climb-poster",
+    loop: "climb",
+    alt: "Riding up the volcano climb towards a hairpin, red cinder cones on the skyline.",
   },
   {
     id: "choice",
-    title: "Choose your road at the junction",
-    body: "The coastal loop runs 9.3 km along the lava coast. At the junction you decide: stay by the sea, or turn uphill for six hairpins and 568 metres of climbing to the crater rim.",
+    title: "Choose your road",
+    body: `Stay on the ${formatKm(facts.loop.lengthM)} coast loop, or turn for ${facts.hairpins} hairpins and ${formatM(facts.climb.climbM)} up to the crater.`,
     image: "junction",
-    alt: "Rivid's ride display at the junction, 150 metres out, offering a choice: stay on the coastal loop or turn for the volcano climb.",
+    alt: "Rivid's ride display at the junction, offering a choice: stay on the coastal loop or turn for the volcano climb.",
   },
   {
     id: "display",
-    title: "Numbers you can read mid-effort",
-    body: "Power, cadence, heart rate, speed and the climb ahead, set large enough to read from the saddle. The profile colours each stretch by its gradient, so you see the steep part before your legs do.",
+    title: "Readable mid-effort",
+    body: "Power, heart rate and the climb ahead, sized to read from the saddle.",
     image: "hud-climb",
     alt: "Rivid's ride display on the volcano climb: 210 watts, 7 percent gradient, the climb profile and a map.",
   },
   {
     id: "rides",
-    title: "Your ride, ready for Strava",
-    body: "Save a ride as a .FIT file with your route on the map, then upload it to Strava or Garmin Connect. Rivid writes a title and a description and makes a picture of your ride for the post.",
+    title: "Ready for Strava",
+    body: "A .FIT file with your route on the map, and a picture for your post.",
     image: "share-card",
     alt: "The picture Rivid makes after a ride: the island's map with the route drawn on it, distance, time and climbing.",
   },

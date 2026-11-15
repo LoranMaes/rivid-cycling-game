@@ -1,28 +1,32 @@
 ---
-// What Rivid is, in one quotable sentence, beside a spec sheet of hard facts from the game.
+// What Rivid is, as one sentence that lights up word by word as it scrolls past, and three numbers
+// from the real routes that count up when they arrive.
 import { sections } from "../../content/sections";
 import Container from "../ui/Container.astro";
-import Heading from "../ui/Heading.astro";
-import Section from "../ui/Section.astro";
 
-const { title, lede, specs } = sections.whatItIs;
+const { statement, numbers } = sections.whatItIs;
+const format = (value: number, decimals: number) => value.toFixed(decimals);
 ---
 
-<Section id="ride" labelledby="what-title">
-  <Container class="grid gap-12 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)] lg:gap-20">
-    <div>
-      <Heading level={2} id="what-title" size="lg" class="max-w-[16ch]">{title}</Heading>
-      <p class="mt-8 max-w-[38rem] text-step-2 text-ink/85">{lede}</p>
-    </div>
-    <dl class="self-end border-t border-line">
+<section id="ride" aria-labelledby="what-title" class="py-section">
+  <Container>
+    <h2 id="what-title" class="max-w-[22ch] font-wide text-step-3 leading-[1.05] sm:text-step-4 lg:text-step-5 lg:leading-[1.02] font-extrabold tracking-[-0.035em]" data-scrub-words>
+      {statement}
+    </h2>
+    <dl class="mt-[clamp(3rem,2rem+4vw,6rem)] grid gap-8 border-t border-line pt-8 sm:grid-cols-3">
       {
-        specs.map((spec) => (
-          <div class="grid gap-1 border-b border-line py-4 sm:grid-cols-[10rem_minmax(0,1fr)] sm:gap-6">
-            <dt class="text-step--1 font-semibold text-ink-muted">{spec.label}</dt>
-            <dd class="tabular-nums">{spec.value}</dd>
+        numbers.map((number) => (
+          <div class="flex flex-col-reverse gap-2">
+            <dt class="text-step-0 text-ink-muted">{number.label}</dt>
+            <dd class="flex items-baseline gap-[0.2em]">
+              <span class="font-wide text-step-6 leading-none font-extrabold tracking-[-0.04em] text-accent tabular-nums" data-count={number.value} data-decimals={number.decimals}>
+                {format(number.value, number.decimals)}
+              </span>
+              <span class="text-step-2 font-bold text-ink-muted">{number.unit}</span>
+            </dd>
           </div>
         ))
       }
     </dl>
   </Container>
-</Section>
+</section>

@@ -14,7 +14,7 @@ import PlanCard from "./PlanCard.astro";
       <Heading level={2} id="pricing-title" size="lg" class="max-w-[14ch]">{pricing.title}</Heading>
       <p class="max-w-[28rem] text-step-1 text-ink-muted">{pricing.lede}</p>
     </div>
-    <ul class="mt-12 grid gap-6 lg:grid-cols-3">
+    <ul class="mt-12 grid gap-6 lg:grid-cols-3" data-stagger>
       {plans.map((plan) => <PlanCard plan={plan} />)}
     </ul>
     <div class="mt-16 grid items-center gap-6 border-t border-line pt-10 lg:grid-cols-[minmax(0,1fr)_minmax(0,34rem)]">

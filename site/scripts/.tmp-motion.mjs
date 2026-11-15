@@ -1,0 +1,28 @@
+import { chromium } from "@playwright/test";
+const out = process.argv[2];
+const b = await chromium.launch({ channel: "chrome" });
+const p = await b.newPage({ viewport: { width: 1440, height: 900 } });
+const errors = [];
+p.on("pageerror", (e) => errors.push(e.message)); p.on("console", (m) => m.type() === "error" && errors.push(m.text()));
+await p.goto("http://localhost:4321/", { waitUntil: "networkidle" });
+await p.waitForTimeout(2500);
+const shot = async (name, sel, offset = 0) => {
+  await p.evaluate(([s, o]) => { const el = document.querySelector(s); scrollTo(0, el.getBoundingClientRect().top + scrollY + o); }, [sel, offset]);
+  await p.waitForTimeout(1600);
+  await p.screenshot({ path: `${out}/${name}.png` });
+};
+await shot("1-hero", "#top");
+await shot("2-what", "#ride", -150);
+await shot("3-scene-a", "[data-scene] [data-step='0']", -250);
+await shot("4-scene-c", "[data-scene] [data-step='2']", -250);
+await shot("5-scene-e", "[data-scene] [data-step='4']", -250);
+await shot("6-routes", "#routes-title", -100);
+await shot("7-why", "#why", 0);
+await shot("8-compare", "#compare-title", -100);
+await shot("9-bars", "[data-bar]", -400);
+await shot("10-pricing", "#pricing", 0);
+await shot("11-roadmap", "#roadmap", 100);
+await shot("12-closing", "#closing-title", -500);
+console.log("scene class:", await p.evaluate(() => document.querySelector("[data-scene]").className));
+console.log("errors:", JSON.stringify(errors));
+await b.close();

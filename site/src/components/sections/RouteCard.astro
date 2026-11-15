@@ -28,9 +28,9 @@ const label = `${route.name}: ${formatKm(route.lengthM)}, ${formatM(route.climbM
       <p class="mt-2 max-w-[36rem] text-ink-muted">{route.about}</p>
     </div>
     <div class="grid grid-cols-3 gap-4">
-      <Stat size="sm" value={formatKm(route.lengthM).replace(" km", "")} unit="km" label={route.closed ? "round" : "long"} />
-      <Stat size="sm" value={String(route.climbM)} unit="m" label="of climbing" />
-      <Stat size="sm" value={formatPct(route.maxGradePct).replace("%", "")} unit="%" label="at the steepest" />
+      <Stat size="sm" value={formatKm(route.lengthM).replace(" km", "")} unit="km" label={route.closed ? "round" : "long"} count={{ to: route.lengthM / 1000, decimals: 1 }} />
+      <Stat size="sm" value={String(route.climbM)} unit="m" label="of climbing" count={{ to: route.climbM, decimals: 0 }} />
+      <Stat size="sm" value={formatPct(route.maxGradePct).replace("%", "")} unit="%" label="at the steepest" count={{ to: route.maxGradePct, decimals: 1 }} />
     </div>
     <ElevationProfile points={route.profile as [number, number][]} label={label} rider class="mt-auto h-[clamp(4rem,3rem+3vw,6rem)] text-ink" />
   </div>

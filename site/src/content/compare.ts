@@ -1,24 +1,28 @@
-// The one place competitors appear: a factual comparison, prices as listed on `checkedOn`.
+// The one place competitors appear: three ways to ride indoors, and what each costs a month,
+// as listed on `checkedOn`.
 
-export type Cell = string | boolean;
+export interface Lane {
+  id: "cartoon" | "video" | "rivid";
+  name: string;
+  /** One answer per quality, in the order of `qualities`. */
+  answers: [boolean, boolean, boolean, boolean];
+}
 
 export const compare = {
-  title: "Everything the other apps make you choose between",
-  lede: "Cartoon worlds let you ride freely. Video apps look real but play a recording. Rivid gives you both.",
-  caption: "How Rivid compares with cartoon-style worlds and filmed video routes",
-  priceLabel: "Price a month",
-  columns: ["Cartoon-style worlds", "Filmed video routes", "Rivid"] as const,
-  rows: [
-    { label: "Looks like a real place", values: [false, true, true] },
-    { label: "Drawn live, smooth at any speed", values: [true, false, true] },
-    { label: "Choose your road as you ride", values: [true, false, true] },
-    { label: "Light follows your time of day", values: [false, false, true] },
-  ] satisfies { label: string; values: [Cell, Cell, Cell] }[],
+  title: "The real look of video. The freedom of a game.",
+  lede: "Until now you had to pick one.",
+  qualities: ["Looks like a real place", "Drawn live, smooth at any speed", "Choose your road as you ride", "Light follows your clock"],
+  lanes: [
+    { id: "cartoon", name: "Cartoon-style worlds", answers: [false, true, true, false] },
+    { id: "video", name: "Filmed video routes", answers: [true, false, false, false] },
+    { id: "rivid", name: "Rivid", answers: [true, true, true, true] },
+  ] satisfies Lane[],
+  pricesTitle: "A month, in euros",
   prices: [
-    { name: "Zwift", perMonth: "€19.99", note: "Zwift Plus €29.99" },
-    { name: "Rouvy", perMonth: "€19.99", note: "single plan" },
-    { name: "Rivid", perMonth: "€9.99", note: "founding riders €69 a year" },
+    { name: "Zwift", perMonthEur: 19.99, note: "Plus €29.99" },
+    { name: "Rouvy", perMonthEur: 19.99, note: "single plan" },
+    { name: "Rivid", perMonthEur: 9.99, note: "founding riders €69 a year" },
   ],
   checkedOn: "2026-11-15",
-  pricesNote: "Monthly list prices on the providers' websites, checked 15 November 2026.",
+  pricesNote: "List prices on the providers' websites, checked 15 November 2026.",
 } as const;

@@ -274,7 +274,17 @@ The hero's glass Panel set in the wide cut: watts in sulphur at step-6, the live
 Renders are the only imagery. Picture serves AVIF and WebP at every useful width, with an optional portrait source below a 3:4 aspect. LoopVideo layers a silent loop over its poster and attaches sources only when motion and data allow, fading in over 700ms.
 
 ### Motion
-One grammar, the ease-out-soft curve. The hero's parts **rise** (fade and 1.25rem lift over 900ms, staggered 110ms). Pictures **settle** as they scroll into view (a scroll-driven clip from a 6%/4% inset and a 1.08 scale to the card radius). The rider travels the profiles. Everything is visible by default: without scroll-driven animation support, or with reduced motion, nothing waits to appear.
+Each section owns one moment; the first screen moves with CSS alone, everything below with GSAP (ScrollTrigger, SplitText), loaded on the visitor's first scroll, touch or key press and never under reduced motion. Effects opt in by data attribute (`src/scripts/motion/`):
+
+- Hero: the headline's words **rise** out of their masks (CSS, 70ms apart); the other parts rise after them; the world **drifts** behind (`data-parallax`).
+- Statements **light up** word by word as they scroll past (`data-scrub-words`); closing headlines **rise** word by word (`data-reveal-words`).
+- Numbers **count up** from zero on arrival (`data-count`); the real value is in the markup.
+- Features are one **scene** on wide screens: a pinned 16:9 frame swaps picture or loop per caption with a bottom-up clip, a rider dot on the rail shows progress; on phones a swipe row of cards.
+- Route profiles **draw** left to right with their bars rising and the rider riding the real road (`data-profile`).
+- The roadmap is a **road** that draws itself, the rider travelling Now → Later and lighting each stop (`data-road`).
+- Groups **rise in turn** (`data-stagger`); price bars **grow** (`data-bar`); the closing picture **zooms out** (`data-zoom`); FAQ answers open on an animated height.
+
+Curves: expo.out for arrivals, linear for anything tied to scroll. Content is visible by default: without a script or with reduced motion, nothing waits to appear.
 
 ## Do's and Don'ts
 

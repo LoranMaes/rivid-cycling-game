@@ -1,5 +1,6 @@
 ---
-// Now, next, later: what exists and what comes, with no dates.
+// Now, next, later, as a road: the line draws itself as you scroll and the rider dot travels from
+// what exists to what comes (scripts/motion/road.ts). No dates.
 import { roadmap, roadmapIntro, type Stage } from "../../content/roadmap";
 import Container from "../ui/Container.astro";
 import Heading from "../ui/Heading.astro";
@@ -12,33 +13,39 @@ const stages: Stage[] = ["now", "next", "later"];
   <Container>
     <div class="flex flex-wrap items-end justify-between gap-6">
       <Heading level={2} id="roadmap-title" size="lg" class="max-w-[16ch]">{roadmapIntro.title}</Heading>
-      <p class="max-w-[28rem] text-step-1 text-ink-muted">{roadmapIntro.lede}</p>
+      <p class="max-w-[24rem] text-step-1 text-ink-muted">{roadmapIntro.lede}</p>
     </div>
-    <ol class="mt-16 grid gap-12 lg:grid-cols-3 lg:gap-8">
-      {
-        stages.map((stage) => (
-          <li class="relative border-s border-line ps-8 lg:border-s-0 lg:border-t lg:ps-0 lg:pt-10">
-            <span
-              class:list={[
-                "absolute -start-[0.45rem] top-1 size-[0.85rem] rounded-full border-2 border-surface lg:start-0 lg:-top-[0.45rem]",
-                stage === "now" ? "bg-accent shadow-[0_0_0_5px_color-mix(in_oklab,var(--color-accent)_25%,transparent)]" : "bg-control ring-1 ring-line",
-              ]}
-              aria-hidden="true"
-            />
-            <h3 class:list={["font-wide text-step-2 font-extrabold tracking-[-0.03em]", stage === "now" ? "text-accent" : "text-ink"]}>{roadmapIntro.stages[stage]}</h3>
-            <ul class="mt-6 grid gap-6">
-              {roadmap
-                .filter((item) => item.stage === stage)
-                .map((item) => (
-                  <li>
-                    <p class="font-semibold">{item.title}</p>
-                    <p class="mt-1 text-ink-muted">{item.detail}</p>
-                  </li>
-                ))}
-            </ul>
-          </li>
-        ))
-      }
-    </ol>
+
+    <div class="relative mt-16" data-road>
+      <!-- The road: down the side on phones, across the top on wide screens. -->
+      <div class="absolute start-[0.4rem] top-0 h-full w-[0.1875rem] rounded-full bg-line lg:start-0 lg:h-[0.1875rem] lg:w-full" aria-hidden="true">
+        <div class="size-full origin-top rounded-full bg-accent lg:origin-left" data-road-line></div>
+      </div>
+      <span
+        class="absolute start-[0.475rem] top-0 z-10 size-[1rem] -translate-1/2 rounded-full border-2 border-surface bg-accent shadow-[0_0_0_6px_color-mix(in_oklab,var(--color-accent)_25%,transparent)] lg:start-0 lg:top-[0.094rem]"
+        aria-hidden="true"
+        data-road-rider
+      ></span>
+
+      <ol class="grid gap-12 ps-10 lg:grid-cols-3 lg:gap-8 lg:ps-0 lg:pt-12">
+        {
+          stages.map((stage) => (
+            <li class="transition-opacity duration-500" data-road-stop>
+              <h3 class:list={["font-wide text-step-3 font-extrabold tracking-[-0.03em]", stage === "now" ? "text-accent" : "text-ink"]}>{roadmapIntro.stages[stage]}</h3>
+              <ul class="mt-5 grid gap-4">
+                {roadmap
+                  .filter((item) => item.stage === stage)
+                  .map((item) => (
+                    <li>
+                      <p class="font-semibold">{item.title}</p>
+                      <p class="text-step--1 text-ink-muted">{item.detail}</p>
+                    </li>
+                  ))}
+              </ul>
+            </li>
+          ))
+        }
+      </ol>
+    </div>
   </Container>
 </Section>

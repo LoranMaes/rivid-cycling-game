@@ -44,7 +44,9 @@ test("the comparison names prices once and dates them", () => {
   expect(html.match(/€19\.99/g)).toHaveLength(2);
   expect(html.indexOf("€19.99")).toBeGreaterThan(html.indexOf('id="compare-title"'));
   expect(html).toContain("checked 15 November 2026");
-  expect(html).toMatch(/<table[\s\S]*<caption/);
+  // Three ways to ride, and a bar for each price.
+  expect(html.match(/data-bar/g)).toHaveLength(3);
+  for (const lane of ["Cartoon-style worlds", "Filmed video routes"]) expect(html).toContain(lane);
 });
 
 test("the roadmap groups every item under Now, Next and Later", async () => {

@@ -19,6 +19,7 @@ Every texture, model, sky, sound and dataset gets a row here before it is commit
 | Ground, cinder: `gravelly_sand` (2k) | https://polyhaven.com/a/gravelly_sand | CC0 | No |
 | Road: `asphalt_02` (2k) | https://polyhaven.com/a/asphalt_02 | CC0 | No |
 | Start-screen picture: `client/public/brand/hero.jpg` | Generated on 2026-11-15 with Google Gemini (gemini-3-pro-image) from our own prompt | Google's terms give the user the rights to generated output; AI-generated images may not be protectable by copyright. Check the terms in force before release. | No |
+| Animation library: GSAP 3 (with ScrollTrigger and SplitText), website only | https://gsap.com, via the `gsap` npm package | GreenSock Standard "no charge" licence (https://gsap.com/standard-license): free, including commercial use, all plugins included | No |
 | Typeface: Archivo (variable) | https://fonts.google.com/specimen/Archivo, via `@fontsource-variable/archivo` | SIL Open Font License 1.1: free to use and bundle in a commercial product | No; the licence text ships with the package |
 | Logo and mark | Drawn for this project (`client/src/brand/Logo.tsx`, `client/public/favicon.svg`) | Ours | No |
 

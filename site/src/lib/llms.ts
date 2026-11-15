@@ -20,7 +20,7 @@ export function llmsText(): string {
     "",
     "## Pricing (EUR, VAT included)",
     ...plans.map((plan) => `- ${plan.name}: ${formatEur(plan.priceEur)} a ${plan.period}. ${plan.blurb}`),
-    `- ${compare.pricesNote} ${compare.prices.map((p) => `${p.name} ${p.perMonth}`).join(", ")}.`,
+    `- ${compare.pricesNote} ${compare.prices.map((p) => `${p.name} ${formatEur(p.perMonthEur)}`).join(", ")}.`,
     "",
     "## Roadmap (nothing below 'Now' exists yet)",
     ...(["now", "next", "later"] as const).flatMap((stage) => [

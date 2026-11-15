@@ -1,67 +1,73 @@
 ---
-// The one honest comparison: what each kind of app gives you, and what it costs a month.
+// Three ways to ride indoors, side by side, and a price chart whose bars grow as it scrolls in.
+// The one place competitors are named.
 import { compare } from "../../content/compare";
+import { formatEur } from "../../lib/format";
 import Container from "../ui/Container.astro";
 import Heading from "../ui/Heading.astro";
 import Icon from "../ui/Icon.astro";
 import Section from "../ui/Section.astro";
 
-const last = compare.columns.length - 1;
+const highest = Math.max(...compare.prices.map((price) => price.perMonthEur));
 ---
 
 <Section labelledby="compare-title">
-  <Container size="content">
-    <Heading level={2} id="compare-title" size="lg" class="max-w-[18ch]">{compare.title}</Heading>
-    <p class="mt-6 max-w-[40rem] text-step-1 text-ink-muted">{compare.lede}</p>
-
-    <div class="mt-12 overflow-x-auto rounded-card border border-line" tabindex="0" role="region" aria-labelledby="compare-title">
-      <table class="w-full border-collapse text-start text-step--1 max-sm:block sm:text-step-0" role="table">
-        <caption class="sr-only">{compare.caption}</caption>
-        <thead class="max-sm:block" role="rowgroup">
-          <tr class="border-b border-line max-sm:grid max-sm:grid-cols-3" role="row">
-            <td class="w-[30%] p-3 max-sm:hidden sm:p-5" role="cell"></td>
-            {
-              compare.columns.map((column, i) => (
-                <th scope="col" role="columnheader" class:list={["p-3 text-start align-bottom text-step--1 font-semibold sm:p-5", i === last ? "bg-accent/10 font-wide font-extrabold text-accent sm:text-step-1" : "text-ink-muted"]}>
-                  {column}
-                </th>
-              ))
-            }
-          </tr>
-        </thead>
-        <tbody class="max-sm:block" role="rowgroup">
-          {
-            compare.rows.map((row) => (
-              <tr class="border-b border-line max-sm:grid max-sm:grid-cols-3" role="row">
-                <th scope="row" role="rowheader" class="p-3 text-start font-medium max-sm:col-span-3 max-sm:pb-0 sm:p-5">{row.label}</th>
-                {row.values.map((value, i) => (
-                  <td role="cell" class:list={["p-3 sm:p-5", i === last && "bg-accent/10"]}>
-                    {value === true ? (
-                      <span class:list={["inline-flex items-center gap-2", i === last ? "text-accent" : "text-ink"]}><Icon name="check" class="text-step-2" /><span class="sr-only">Yes</span></span>
-                    ) : value === false ? (
-                      <span class="inline-flex items-center gap-2 text-ink-muted/60"><Icon name="minus" class="text-step-2" /><span class="sr-only">No</span></span>
-                    ) : (
-                      value
-                    )}
-                  </td>
-                ))}
-              </tr>
-            ))
-          }
-          <tr class="max-sm:grid max-sm:grid-cols-3" role="row">
-            <th scope="row" role="rowheader" class="p-3 text-start font-medium max-sm:col-span-3 max-sm:pb-0 sm:p-5">{compare.priceLabel}</th>
-            {
-              compare.prices.map((price, i) => (
-                <td role="cell" class:list={["p-3 align-top sm:p-5", i === last && "bg-accent/10"]}>
-                  <span class:list={["font-wide text-step-0 sm:text-step-2 font-extrabold tracking-[-0.03em] tabular-nums", i === last && "text-accent"]}>{price.perMonth}</span>
-                  <span class="mt-1 block text-step--1 text-ink-muted">{price.name}{price.note && `, ${price.note}`}</span>
-                </td>
-              ))
-            }
-          </tr>
-        </tbody>
-      </table>
+  <Container>
+    <div class="flex flex-wrap items-end justify-between gap-6">
+      <Heading level={2} id="compare-title" size="lg" class="max-w-[18ch]">{compare.title}</Heading>
+      <p class="max-w-[24rem] text-step-1 text-ink-muted">{compare.lede}</p>
     </div>
-    <p class="mt-4 text-step--1 text-ink-muted">{compare.pricesNote}</p>
+
+    <ul class="-mx-gutter mt-12 flex snap-x snap-mandatory gap-4 overflow-x-auto px-gutter pb-4 [scrollbar-width:none] md:mx-0 md:grid md:grid-cols-3 md:overflow-visible md:px-0 md:pb-0" tabindex="0" aria-label="Three ways to ride indoors" data-stagger>
+      {
+        compare.lanes.map((lane) => (
+          <li
+            class:list={[
+              "w-[min(80vw,22rem)] shrink-0 snap-center rounded-card border p-[clamp(1.25rem,1rem+1vw,2rem)] md:w-auto",
+              lane.id === "rivid" ? "max-md:order-first border-accent bg-surface-raised md:-translate-y-4" : "border-line",
+            ]}
+          >
+            <h3 class:list={["font-wide text-step-2 font-extrabold tracking-[-0.03em]", lane.id === "rivid" ? "text-accent" : "text-ink"]}>{lane.name}</h3>
+            <ul class="mt-6 grid gap-3">
+              {compare.qualities.map((quality, i) => (
+                <li class:list={["flex items-start gap-3", lane.answers[i] ? "text-ink" : "text-ink-muted"]}>
+                  <Icon name={lane.answers[i] ? "check" : "minus"} class:list={["mt-[0.15em] text-step-1", lane.answers[i] && lane.id === "rivid" && "text-accent"]} />
+                  <span>
+                    <span class="sr-only">{lane.answers[i] ? "Yes: " : "No: "}</span>
+                    {quality}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </li>
+        ))
+      }
+    </ul>
+
+    <figure class="mt-16">
+      <figcaption class="text-step--1 font-semibold text-ink-muted">{compare.pricesTitle}</figcaption>
+      <ul class="mt-6 grid gap-4">
+        {
+          compare.prices.map((price) => (
+            <li class="grid items-center gap-x-6 gap-y-2 sm:grid-cols-[8rem_minmax(0,1fr)]">
+              <span class:list={["font-semibold", price.name === "Rivid" && "text-accent"]}>{price.name}</span>
+              <span class="flex items-center gap-4">
+                <span
+                  class:list={["block h-[clamp(2.25rem,1.8rem+1.2vw,3rem)] origin-left rounded-full", price.name === "Rivid" ? "bg-accent" : "bg-control"]}
+                  style={`width: ${((price.perMonthEur / highest) * 72).toFixed(1)}%`}
+                  data-bar
+                  aria-hidden="true"
+                />
+                <span class="shrink-0">
+                  <span class:list={["font-wide text-step-2 font-extrabold tracking-[-0.03em] tabular-nums", price.name === "Rivid" && "text-accent"]}>{formatEur(price.perMonthEur)}</span>
+                  <span class="block text-step--1 text-ink-muted">{price.note}</span>
+                </span>
+              </span>
+            </li>
+          ))
+        }
+      </ul>
+      <p class="mt-6 text-step--1 text-ink-muted">{compare.pricesNote}</p>
+    </figure>
   </Container>
 </Section>

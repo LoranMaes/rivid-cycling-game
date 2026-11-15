@@ -1,30 +1,17 @@
 ---
-// Why Rivid exists, told on the page's one light section.
+// Why Rivid exists, on the page's one light section: the quote brightens word by word as you read.
 import { why } from "../../content/why";
 import Container from "../ui/Container.astro";
-import Heading from "../ui/Heading.astro";
 import Section from "../ui/Section.astro";
 ---
 
 <Section id="why" tone="light" labelledby="why-title">
-  <Container>
-    <div class="grid gap-12 lg:grid-cols-12 lg:gap-16">
-      <div class="lg:col-span-5">
-        <Heading level={2} id="why-title" size="lg" class="max-w-[14ch] lg:sticky lg:top-32">{why.quote}</Heading>
-      </div>
-      <div class="grid gap-6 text-step-1 text-paper-ink/85 lg:col-span-7 lg:pt-12">
-        {why.paragraphs.map((paragraph) => <p class="max-w-[40rem]">{paragraph}</p>)}
-      </div>
+  <Container class="grid gap-12 lg:grid-cols-12 lg:gap-16">
+    <h2 id="why-title" class="font-wide text-step-6 leading-[0.98] font-extrabold tracking-[-0.04em] lg:col-span-7" data-scrub-words>
+      {why.quote}
+    </h2>
+    <div class="grid content-end gap-5 text-step-1 text-paper-ink/80 lg:col-span-5">
+      {why.paragraphs.map((paragraph) => <p class="max-w-[34rem]">{paragraph}</p>)}
     </div>
-    <ul class="mt-20 grid gap-8 border-t border-paper-line pt-10 md:grid-cols-3">
-      {
-        why.points.map((point) => (
-          <li>
-            <p class="font-wide text-step-2 font-extrabold tracking-[-0.03em]">{point.title}</p>
-            <p class="mt-2 text-paper-ink-muted">{point.body}</p>
-          </li>
-        ))
-      }
-    </ul>
   </Container>
 </Section>

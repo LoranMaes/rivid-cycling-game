@@ -2,7 +2,7 @@
 import ClosingCta from "../components/sections/ClosingCta.astro";
 import Compare from "../components/sections/Compare.astro";
 import Faq from "../components/sections/Faq.astro";
-import Features from "../components/sections/Features.astro";
+import FeatureScene from "../components/sections/FeatureScene.astro";
 import Hero from "../components/sections/Hero.astro";
 import Pricing from "../components/sections/Pricing.astro";
 import Roadmap from "../components/sections/Roadmap.astro";
@@ -23,7 +23,7 @@ import { faqPageLd, softwareApplicationLd } from "../lib/seo";
   <main id="main">
     <Hero />
     <WhatItIs />
-    <Features />
+    <FeatureScene />
     <Routes />
     <Why />
     <Compare />
@@ -34,3 +34,21 @@ import { faqPageLd, softwareApplicationLd } from "../lib/seo";
   </main>
   <SiteFooter />
 </Base>
+
+<script>
+  // GSAP drives only what lies below the first screen, so it loads when the visitor starts to move
+  // (a scroll, a touch, a key) or straight away for a link into the page. The first view never waits
+  // for it, and visitors who prefer reduced motion never download it.
+  if (!matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    const triggers = ["scroll", "wheel", "touchstart", "pointerdown", "keydown"] as const;
+    let started = false;
+    const start = () => {
+      if (started) return;
+      started = true;
+      for (const name of triggers) removeEventListener(name, start);
+      void import("../scripts/motion").then(({ startMotion }) => startMotion());
+    };
+    for (const name of triggers) addEventListener(name, start, { passive: true, once: true });
+    if (location.hash || scrollY > 0) start();
+  }
+</script>

@@ -27,7 +27,18 @@ for (const width of WIDTHS) {
     expect(scrollWidth).toBeLessThanOrEqual(clientWidth);
     // Lazy pictures may still be arriving after the scroll; give them time, then require all of them.
     await expect
-      .poll(() => page.evaluate(() => [...document.images].filter((img) => !img.complete || img.naturalWidth === 0).map((img) => img.currentSrc || img.src)), { timeout: 15_000 })
+      .poll(
+        () =>
+          page.evaluate(() =>
+            [...document.images]
+              // Only pictures this layout shows: the desktop scene and the phone cards hide each other,
+              // and cards waiting off to the side of a swipe row load when they are swiped in.
+              .filter((img) => img.checkVisibility({ checkVisibilityCSS: true }) && img.getBoundingClientRect().left < innerWidth)
+              .filter((img) => !img.complete || img.naturalWidth === 0)
+              .map((img) => img.currentSrc || img.src),
+          ),
+        { timeout: 15_000 },
+      )
       .toEqual([]);
     expect(errors).toEqual([]);
   });

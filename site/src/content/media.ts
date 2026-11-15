@@ -47,6 +47,8 @@ function sources(name: string): VideoSource[] {
   ];
 }
 
+export type LoopKey = "hero" | "loop" | "climb";
+
 export const loops = {
   hero: {
     sources: [
@@ -59,6 +61,6 @@ export const loops = {
   },
   loop: { sources: sources("loop-coast"), poster: stills["loop-poster"] },
   climb: { sources: sources("loop-climb"), poster: stills["climb-poster"] },
-} as const;
+} as const satisfies Record<LoopKey, unknown>;
 
 export { heroBrightestFrameS } from "./hero-loop";
