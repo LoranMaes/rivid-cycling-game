@@ -1,0 +1,27 @@
+---
+// A page section with the page's vertical rhythm. Light sections switch to the ash-paper palette.
+import type { HTMLAttributes } from "astro/types";
+
+interface Props extends HTMLAttributes<"section"> {
+  tone?: "dark" | "light";
+  labelledby?: string;
+  /** Drop the default vertical padding, for sections that bleed to their edges. */
+  flush?: boolean;
+}
+
+const { tone = "dark", labelledby, flush = false, class: className, ...rest } = Astro.props;
+---
+
+<section
+  aria-labelledby={labelledby}
+  class:list={[
+    "relative scroll-mt-24",
+    !flush && "py-section",
+    tone === "light" ? "bg-paper text-paper-ink" : "bg-surface text-ink",
+    className,
+  ]}
+  data-tone={tone}
+  {...rest}
+>
+  <slot />
+</section>

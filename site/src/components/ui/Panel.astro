@@ -1,0 +1,28 @@
+---
+// The ride display's slab: a dark rounded panel with a hairline edge. Light and accent variants
+// serve the paper section and the founding offer.
+import type { HTMLAttributes } from "astro/types";
+
+interface Props extends HTMLAttributes<"div"> {
+  tone?: "dark" | "glass" | "light" | "accent";
+  as?: "div" | "article" | "li" | "aside" | "figure";
+}
+
+const { tone = "dark", as: Tag = "div", class: className, ...rest } = Astro.props;
+---
+
+<Tag
+  class:list={[
+    "rounded-card",
+    {
+      dark: "border border-line bg-surface-raised text-ink",
+      glass: "border border-ink/12 bg-surface/80 text-ink shadow-[0_24px_60px_-20px_rgb(0_0_0/0.55)] backdrop-blur-xl",
+      light: "border border-paper-line bg-paper-raised text-paper-ink",
+      accent: "bg-accent text-accent-ink",
+    }[tone],
+    className,
+  ]}
+  {...rest}
+>
+  <slot />
+</Tag>

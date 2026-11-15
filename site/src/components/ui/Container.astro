@@ -1,0 +1,13 @@
+---
+// Centres content and keeps the page's side gutter. `content` suits reading, `wide` suits image rows.
+import type { HTMLAttributes } from "astro/types";
+
+interface Props extends HTMLAttributes<"div"> {
+  size?: "content" | "wide" | "full";
+}
+
+const { size = "wide", class: className, ...rest } = Astro.props;
+const widths = { content: "max-w-[68rem]", wide: "max-w-[90rem]", full: "max-w-none" } as const;
+---
+
+<div class:list={["mx-auto w-full px-gutter", widths[size], className]} {...rest}><slot /></div>

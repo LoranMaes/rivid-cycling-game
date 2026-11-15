@@ -15,5 +15,12 @@
   --rivid-sulphur-hover: #f3d463;
   --rivid-cinder: #e0664a;        /* cinder red: heart rate, problems */
   --rivid-sea: #86bdb4;           /* sea green: connected, descending */
+  /* Steepness as colour, as on the ride display: descending, flat, then yellow through to red. */
+  --rivid-grade-down: #86bdb4;
+  --rivid-grade-flat: #d9d2c3;
+  --rivid-grade-2: #e8c547;
+  --rivid-grade-4: #e59a3c;
+  --rivid-grade-6: #d9692f;
+  --rivid-grade-8: #c2402f;
   --rivid-font: "Archivo Variable", system-ui, -apple-system, "Segoe UI", sans-serif;
 }

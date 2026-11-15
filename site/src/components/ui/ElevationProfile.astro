@@ -1,0 +1,58 @@
+---
+// A route's elevation profile as the ride display draws it: one bar per stretch, coloured by its
+// gradient, with the road's line on top. With `rider`, the sulphur rider dot travels along the
+// road as the profile scrolls through view; without JavaScript it waits at the start.
+import { profileBars, profilePath, scaledPoints } from "../../lib/profile-path";
+
+interface Props {
+  points: [number, number][];
+  label: string;
+  rider?: boolean;
+  class?: string;
+}
+
+const { points, label, rider = false, class: className } = Astro.props;
+const W = 1000;
+const H = 200;
+const bars = profileBars(points, W, H);
+const { line } = profilePath(points, W, H);
+// The rider's track in percent of the box, so the dot can sit in HTML over a stretched SVG.
+const track = scaledPoints(points, 100, 100);
+const [startX, startY] = track[0] ?? [0, 100];
+const fill = {
+  down: "fill-grade-down",
+  flat: "fill-grade-flat",
+  "2": "fill-grade-2",
+  "4": "fill-grade-4",
+  "6": "fill-grade-6",
+  "8": "fill-grade-8",
+} as const;
+---
+
+<div class:list={["relative", className]} data-profile-rider={rider ? JSON.stringify(track) : undefined}>
+  <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" role="img" aria-label={label} class="block size-full overflow-visible">
+    <g opacity="0.92">
+      {bars.map((bar) => <rect x={bar.x} y={bar.y} width={bar.width + 0.6} height={bar.height} class={fill[bar.band]} />)}
+    </g>
+    <path d={line} fill="none" stroke="currentColor" stroke-width="2" vector-effect="non-scaling-stroke" stroke-linejoin="round" />
+  </svg>
+  {
+    rider && (
+      <span
+        class="pointer-events-none absolute size-[0.85em] -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-surface bg-accent shadow-[0_0_0_6px_rgb(232_197_71/0.25)]"
+        style={`left:${startX}%;top:${startY}%`}
+        aria-hidden="true"
+        data-rider
+      />
+    )
+  }
+</div>
+
+{
+  rider && (
+    <script>
+      import { mountProfileRiders } from "../../scripts/profile-rider";
+      mountProfileRiders();
+    </script>
+  )
+}

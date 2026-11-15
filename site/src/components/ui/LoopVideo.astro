@@ -1,0 +1,49 @@
+---
+// A silent, looping clip from the game, layered over its poster still. The clip's sources are only
+// attached when the visitor allows motion and data, and only when it's needed (after load, or when
+// scrolled near), so the poster is what most metrics and most phones see first.
+import type { ImageMetadata } from "astro";
+import Picture from "./Picture.astro";
+
+export interface VideoSource {
+  src: string;
+  type: string;
+  /** A media query choosing this source, e.g. a smaller file for phones. */
+  media?: string;
+}
+
+interface Props {
+  sources: VideoSource[];
+  poster: ImageMetadata;
+  alt: string;
+  when: "load" | "visible";
+  sizes?: string;
+  priority?: boolean;
+  class?: string;
+  /** Classes for the poster and the video, e.g. object-position. */
+  mediaClass?: string;
+}
+
+const { sources, poster, alt, when, sizes = "100vw", priority = false, class: className, mediaClass } = Astro.props;
+---
+
+<div class:list={["relative overflow-hidden", className]} data-loop-video={when}>
+  <Picture src={poster} alt={alt} sizes={sizes} priority={priority} class="absolute inset-0" imgClass={`size-full object-cover ${mediaClass ?? ""}`} />
+  <video
+    class:list={["absolute inset-0 size-full object-cover opacity-0 transition-opacity duration-700 data-[playing]:opacity-100", mediaClass]}
+    muted
+    playsinline
+    loop
+    disablepictureinpicture
+    preload="none"
+    aria-hidden="true"
+    tabindex="-1"
+  >
+    {sources.map((source) => <source data-src={source.src} type={source.type} media={source.media} />)}
+  </video>
+</div>
+
+<script>
+  import { mountLoopVideos } from "../../scripts/loop-video";
+  mountLoopVideos();
+</script>

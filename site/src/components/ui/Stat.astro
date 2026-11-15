@@ -1,0 +1,22 @@
+---
+// A reading as the ride display shows it: the number large and wide, its unit small beside it.
+import type { HTMLAttributes } from "astro/types";
+
+interface Props extends HTMLAttributes<"div"> {
+  value: string;
+  unit?: string;
+  label?: string;
+  size?: "sm" | "md" | "lg";
+}
+
+const { value, unit, label, size = "md", class: className, ...rest } = Astro.props;
+const sizes = { sm: "text-step-2", md: "text-step-4", lg: "text-step-6" } as const;
+---
+
+<div class:list={["grid gap-1", className]} {...rest}>
+  <p class="flex items-baseline gap-[0.2em]">
+    <span class:list={["font-wide leading-none font-extrabold tracking-[-0.03em] tabular-nums", sizes[size]]} data-value>{value}</span>
+    {unit && <span class="text-step--1 font-semibold opacity-70">{unit}</span>}
+  </p>
+  {label && <p class="text-step--1 opacity-70">{label}</p>}
+</div>

@@ -1,0 +1,45 @@
+---
+// The page's one button shape: a pill. A link when it has an `href`, otherwise a <button>.
+import type { HTMLAttributes } from "astro/types";
+import Icon, { type IconName } from "./Icon.astro";
+
+interface Common {
+  variant?: "primary" | "glass" | "quiet";
+  size?: "md" | "lg";
+  /** A trailing icon in its own circle, as on the references' main buttons. */
+  icon?: IconName;
+}
+type LinkProps = Common & Omit<HTMLAttributes<"a">, "type"> & { href: string };
+type ButtonProps = Common & HTMLAttributes<"button"> & { href?: never };
+type Props = LinkProps | ButtonProps;
+
+const { variant = "primary", size = "md", icon, class: className, ...rest } = Astro.props;
+
+const classes = [
+  "group/button inline-flex items-center justify-center gap-[0.6em] rounded-full font-semibold whitespace-nowrap",
+  "transition-[background-color,border-color,color,transform] duration-200 ease-out-soft active:scale-[0.98]",
+  "disabled:pointer-events-none disabled:opacity-50 aria-busy:cursor-progress",
+  size === "lg" ? "py-[0.85em] ps-[1.6em] pe-[1.6em] text-step-0" : "py-[0.65em] ps-[1.25em] pe-[1.25em] text-step--1",
+  icon && (size === "lg" ? "py-[0.4em] pe-[0.4em]" : "py-[0.35em] pe-[0.35em]"),
+  {
+    primary: "bg-accent text-accent-ink hover:bg-accent-hover",
+    glass: "border border-ink/20 bg-ink/10 text-ink backdrop-blur-md hover:border-ink/40 hover:bg-ink/15",
+    quiet: "text-current underline decoration-current/40 underline-offset-[0.3em] hover:decoration-accent",
+  }[variant],
+  className,
+];
+---
+
+{
+  "href" in rest && rest.href !== undefined ? (
+    <a class:list={classes} {...(rest as Omit<LinkProps, keyof Common>)}>
+      <slot />
+      {icon && <span class:list={["grid size-[2.1em] place-items-center rounded-full transition-transform duration-300 ease-out-soft group-hover/button:translate-x-[0.12em]", variant === "primary" ? "bg-accent-ink text-accent" : "bg-ink text-surface"]}><Icon name={icon} /></span>}
+    </a>
+  ) : (
+    <button class:list={classes} type="button" {...(rest as Omit<ButtonProps, keyof Common>)}>
+      <slot />
+      {icon && <span class:list={["grid size-[2.1em] place-items-center rounded-full transition-transform duration-300 ease-out-soft group-hover/button:translate-x-[0.12em]", variant === "primary" ? "bg-accent-ink text-accent" : "bg-ink text-surface"]}><Icon name={icon} /></span>}
+    </button>
+  )
+}

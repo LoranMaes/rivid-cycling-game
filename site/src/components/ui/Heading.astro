@@ -1,0 +1,33 @@
+---
+// Headings set in the page's type scale. Display sizes use Archivo's wide cut, as the game does.
+import type { HTMLAttributes } from "astro/types";
+
+interface Props extends HTMLAttributes<"h1"> {
+  level: 1 | 2 | 3;
+  size?: "display" | "xl" | "lg" | "md" | "sm";
+  /** Archivo's wide cut. On by default for the larger sizes. */
+  wide?: boolean;
+}
+
+const { level, size = level === 1 ? "display" : level === 2 ? "xl" : "md", wide, class: className, ...rest } = Astro.props;
+const Tag = `h${level}` as const;
+const sizes = {
+  display: "text-step-7",
+  xl: "text-step-5",
+  lg: "text-step-4",
+  md: "text-step-3",
+  sm: "text-step-1",
+} as const;
+const isWide = wide ?? (size === "display" || size === "xl" || size === "lg");
+---
+
+<Tag
+  class:list={[
+    sizes[size],
+    isWide ? "font-wide font-extrabold tracking-[-0.035em]" : "font-semibold tracking-[-0.015em]",
+    className,
+  ]}
+  {...rest}
+>
+  <slot />
+</Tag>

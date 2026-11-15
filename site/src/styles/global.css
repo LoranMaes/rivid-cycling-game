@@ -39,6 +39,14 @@
   --color-alert: var(--rivid-cinder);
   --color-ok: var(--rivid-sea);
 
+  /* Steepness, as on the ride display */
+  --color-grade-down: var(--rivid-grade-down);
+  --color-grade-flat: var(--rivid-grade-flat);
+  --color-grade-2: var(--rivid-grade-2);
+  --color-grade-4: var(--rivid-grade-4);
+  --color-grade-6: var(--rivid-grade-6);
+  --color-grade-8: var(--rivid-grade-8);
+
   --font-sans: var(--rivid-font);
 
   /* Fluid type scale */
