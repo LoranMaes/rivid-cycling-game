@@ -15,7 +15,7 @@ const { feature, flip = false } = Astro.props;
 ---
 
 <article class="grid items-center gap-8 lg:grid-cols-12 lg:gap-12" aria-labelledby={`feature-${feature.id}`}>
-  <figure class:list={["overflow-hidden rounded-card border border-line lg:col-span-7", flip && "lg:order-2"]}>
+  <figure class:list={["settle overflow-hidden rounded-card border border-line lg:col-span-7", flip && "lg:order-2"]}>
     <Picture src={stills[feature.image]} alt={feature.alt} sizes="(min-width: 64rem) 58vw, 100vw" imgClass="block h-auto w-full" />
   </figure>
   <div class:list={["lg:col-span-5", flip ? "lg:order-1 lg:pe-6" : "lg:ps-6"]}>

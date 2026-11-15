@@ -123,3 +123,43 @@
     @apply bg-accent text-accent-ink;
   }
 }
+
+/*
+  Motion: one grammar, used in three places. The hero's parts rise into place as the page opens;
+  each picture from the game settles as it scrolls into view; the rider dot travels the profiles
+  (scripts/profile-rider.ts). Everything is visible by default: without support for scroll-driven
+  animation, or with reduced motion, nothing waits to appear.
+*/
+@media (prefers-reduced-motion: no-preference) {
+  @keyframes rise {
+    from {
+      opacity: 0;
+      translate: 0 1.25rem;
+      filter: blur(6px);
+    }
+  }
+
+  .intro {
+    animation: rise 0.9s var(--ease-out-soft) backwards;
+    animation-delay: calc(var(--intro, 0) * 110ms + 120ms);
+  }
+
+  @supports (animation-timeline: view()) {
+    @keyframes settle {
+      from {
+        clip-path: inset(6% 4% round var(--radius-card));
+        scale: 1.08;
+      }
+      to {
+        clip-path: inset(0 0 round var(--radius-card));
+        scale: 1;
+      }
+    }
+
+    .settle {
+      animation: settle linear both;
+      animation-timeline: view();
+      animation-range: entry 0% cover 40%;
+    }
+  }
+}

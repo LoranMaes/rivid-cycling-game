@@ -10,9 +10,10 @@ import Panel from "../ui/Panel.astro";
 
 interface Props {
   class?: string;
+  style?: string;
 }
 
-const { class: className } = Astro.props;
+const { class: className, style } = Astro.props;
 const climb = routes.find((route) => route.id === "climb")!;
 const points = climb.profile as [number, number][];
 const frame = hudFrame(0);
@@ -35,6 +36,7 @@ const gradeText = {
   as="figure"
   class:list={["w-full max-w-[25rem] p-[clamp(1rem,0.8rem+0.8vw,1.4rem)] font-wide", className]}
   data-hud={JSON.stringify({ points: track, lengthM: climb.lengthM })}
+  style={style}
 >
   <div class="flex items-end justify-between gap-4">
     <p class="flex items-baseline gap-1 leading-none text-accent">

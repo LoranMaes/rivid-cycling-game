@@ -32,10 +32,10 @@ const chipIcons = ["bluetooth", "upload"] as const;
 
     <div class="mt-auto grid gap-10 px-[clamp(1.25rem,0.5rem+3.5vw,4.5rem)] pt-32 pb-[clamp(1.5rem,0.8rem+3vw,4rem)] lg:grid-cols-[minmax(0,1fr)_auto] lg:items-end">
       <div class="max-w-[52rem]">
-        <Pill dot class="mb-6">{hero.status}</Pill>
-        <Heading level={1} id="hero-title" class="max-w-[13ch] text-ink">{hero.title}</Heading>
-        <p class="mt-6 max-w-[36rem] text-step-1 text-ink/85">{hero.lede}</p>
-        <div id="early-access" class="mt-8 scroll-mt-40">
+        <Pill dot class="intro mb-6" style="--intro: 0">{hero.status}</Pill>
+        <Heading level={1} id="hero-title" class="intro max-w-[13ch] text-ink" style="--intro: 1">{hero.title}</Heading>
+        <p class="intro mt-6 max-w-[36rem] text-step-1 text-ink/85" style="--intro: 2">{hero.lede}</p>
+        <div id="early-access" class="intro mt-8 scroll-mt-40" style="--intro: 3">
           <EmailForm tag="hero" tone="glass" />
         </div>
         <ul class="mt-2 flex flex-wrap gap-x-6 gap-y-2 text-step--1 text-ink/75">
@@ -49,7 +49,7 @@ const chipIcons = ["bluetooth", "upload"] as const;
           }
         </ul>
       </div>
-      <HudCard class="justify-self-start lg:justify-self-end" />
+      <HudCard class="intro justify-self-start lg:justify-self-end" style="--intro: 4" />
     </div>
   </div>
 </section>
