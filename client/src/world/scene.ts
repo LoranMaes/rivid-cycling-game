@@ -29,7 +29,7 @@ const ROAD_EDGE_MARGIN_M = 0.3;
 const CROSSFALL = 0.015;
 /** Sun shadows are drawn live within this distance of the camera; beyond it the baked ones serve. */
 const SHADOW_RANGE_M = 130;
-const SHADOW_MAP_SIZE = 3072;
+const DEFAULT_SHADOW_MAP_SIZE = 3072;
 /** The shadow camera stands this far towards the sun and sees this deep a slab of the world. */
 const SHADOW_DISTANCE_M = 450;
 const SHADOW_DEPTH_M = 400;
@@ -165,7 +165,18 @@ function buildRoadGeometry(centre: Float32Array, halfWidth: number, spacing: num
   return geometry;
 }
 
-export function createWorldView(canvas: HTMLCanvasElement, data: WorldData, look: LookSettings = { ...DEFAULT_LOOK }): WorldView {
+export interface WorldViewOptions {
+  /** Width and height of the near-shadow map, in texels. Larger is crisper and costs more. */
+  shadowMapSize?: number;
+}
+
+export function createWorldView(
+  canvas: HTMLCanvasElement,
+  data: WorldData,
+  look: LookSettings = { ...DEFAULT_LOOK },
+  options: WorldViewOptions = {},
+): WorldView {
+  const SHADOW_MAP_SIZE = options.shadowMapSize ?? DEFAULT_SHADOW_MAP_SIZE;
   const { info, textures } = data;
 
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: "high-performance", stencil: false });

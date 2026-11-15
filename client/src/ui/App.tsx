@@ -4,7 +4,10 @@ import { createLocalProfileStore, type Profile, type ProfileStore } from "../pro
 import type { RouteSummary } from "../ride/profile";
 import type { LinkStatus, TrainerLink } from "../trainer/link";
 import { loadRouteSummaries } from "../world/loadRouteSummary";
+import { createLocalSettingsStore, type Settings, type SettingsStore } from "../settings/settings";
 import { DevicesScreen } from "./DevicesScreen";
+import { DisplayScreen } from "./DisplayScreen";
+import { SettingsShell } from "./SettingsShell";
 import { DevOverlay } from "./DevOverlay";
 import { HomeScreen } from "./HomeScreen";
 import { ProfileScreen } from "./ProfileScreen";
@@ -17,7 +20,7 @@ const BANNERS: Record<Exclude<LinkStatus, "open">, string> = {
   incompatible: "This bridge version is not supported",
 };
 
-export type Screen = "home" | "devices" | "profile" | "ride" | "summary";
+export type Screen = "home" | "devices" | "profile" | "display" | "ride" | "summary";
 
 export interface AppProps {
   link: TrainerLink;
@@ -33,11 +36,14 @@ export interface AppProps {
   loadSummaries?: () => Promise<RouteSummary[]>;
   /** Where the rider's profile is kept. */
   profileStore?: ProfileStore;
+  /** Where the display settings are kept. */
+  settingsStore?: SettingsStore;
   /** Hands a finished file to the browser to save. */
   saveFile?: (name: string, bytes: Uint8Array) => void;
 }
 
 const defaultProfileStore = createLocalProfileStore();
+const defaultSettingsStore = createLocalSettingsStore();
 
 export function App({
   link,
@@ -47,11 +53,17 @@ export function App({
   routeId: firstRouteId = null,
   loadSummaries = loadRouteSummaries,
   profileStore = defaultProfileStore,
+  settingsStore = defaultSettingsStore,
   saveFile = downloadFile,
 }: AppProps) {
   const status = link.status.value;
   const [screen, setScreen] = useState<Screen>(start);
   const [profile, setProfile] = useState<Profile>(() => profileStore.load());
+  const [settings, setSettings] = useState<Settings>(() => settingsStore.load());
+  const changeSettings = (next: Settings): void => {
+    settingsStore.save(next);
+    setSettings(next);
+  };
   const [result, setResult] = useState<RideResult | null>(null);
   /** Leaving a ride: to its summary if there is one worth showing, otherwise home. */
   const leaveRide = useCallback((finished?: RideResult) => {
@@ -103,20 +115,24 @@ export function App({
           {BANNERS[status]}
         </p>
       )}
-      {showing === "ride" && <Ride link={link} onExit={leaveRide} startAtM={startAtM} profile={profile} routeId={routeId} />}
+      {showing === "ride" && <Ride link={link} onExit={leaveRide} startAtM={startAtM} profile={profile} settings={settings} routeId={routeId} />}
       {showing === "summary" && result && <RideSummaryScreen result={result} saveFile={saveFile} onDone={goHome} />}
-      {showing === "profile" && (
-        <ProfileScreen
-          profile={profile}
-          onBack={goHome}
-          onSave={(next) => {
-            profileStore.save(next);
-            setProfile(next);
-            setScreen("home");
-          }}
-        />
+      {(showing === "devices" || showing === "profile" || showing === "display") && (
+        <SettingsShell tab={showing} onTab={setScreen} onBack={goHome} devicesAvailable={status === "open"}>
+          {showing === "devices" && <DevicesScreen link={link} onRide={startRide} />}
+          {showing === "profile" && (
+            <ProfileScreen
+              profile={profile}
+              onSave={(next) => {
+                profileStore.save(next);
+                setProfile(next);
+                setScreen("home");
+              }}
+            />
+          )}
+          {showing === "display" && <DisplayScreen settings={settings} onChange={changeSettings} />}
+        </SettingsShell>
       )}
-      {showing === "devices" && <DevicesScreen link={link} onRide={startRide} onBack={goHome} />}
       {showing === "home" && (
         <HomeScreen
           link={link}
@@ -127,6 +143,8 @@ export function App({
           onRide={startRide}
           onDevices={() => setScreen("devices")}
           onProfile={() => setScreen("profile")}
+          onSettings={() => setScreen("display")}
+          timeOfDay={settings.timeOfDay}
         />
       )}
       {overlayOpen && <DevOverlay link={link} />}

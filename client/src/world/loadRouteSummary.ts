@@ -9,7 +9,7 @@ export async function loadRouteSummaries(): Promise<RouteSummary[]> {
   return Promise.all(
     info.routes.map(async (route) => {
       const centreline = new Float32Array(await (await get(`/world/${route.centreline}`)).arrayBuffer());
-      return summariseRoute(createRoute(centreline, route.spacingM, route.closed), route.id, route.name);
+      return summariseRoute(createRoute(centreline, route.spacingM, route.closed), route.id, route.name, route.about ?? "");
     }),
   );
 }

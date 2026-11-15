@@ -15,6 +15,13 @@ declare global {
   interface Window {
     /** Set once the first frame with everything loaded has been drawn. */
     worldReady?: boolean;
+    /** Milliseconds from opening the page to that frame. */
+    worldReadyMs?: number;
+    /**
+     * With ?manual: draws one frame from `s` metres along the road at `timeS` seconds, and nothing
+     * is drawn in between. For recording footage frame by frame.
+     */
+    worldStep?: (s: number, timeS: number) => void;
     /** With ?bench: milliseconds to draw one frame, averaged, with the GPU made to finish each one. */
     benchMs?: number;
   }
@@ -120,10 +127,20 @@ export async function startViewer(root: HTMLElement): Promise<void> {
         status.textContent = `${window.benchMs.toFixed(2)} ms per frame`;
       }
       window.worldReady = true;
+      window.worldReadyMs = performance.now();
       document.title = "world ready";
     }
     if (!params.has("bench")) {
       status.textContent = params.has("still") ? "" : `s ${s.toFixed(0)} m · yaw ${yaw}° · ${view.triangles.toLocaleString()} triangles`;
+    }
+    if (params.has("manual") && frames >= 3) {
+      window.worldStep = (to, timeS) => {
+        s = to;
+        place();
+        view.setSun(sunNow());
+        view.render(timeS);
+      };
+      return;
     }
     requestAnimationFrame(frame);
   };

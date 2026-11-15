@@ -60,6 +60,8 @@ export function routeOutline(route: Route, count: number): OutlinePoint[] {
 export interface RouteSummary {
   id: string;
   name: string;
+  /** A line about the route, for the start screen. May be empty. */
+  about: string;
   /** A loop, ridden round and round, rather than a road with two ends. */
   closed: boolean;
   lengthM: number;
@@ -72,7 +74,7 @@ export interface RouteSummary {
 }
 
 /** What a rider wants to know about a route before starting. */
-export function summariseRoute(route: Route, id: string, name: string): RouteSummary {
+export function summariseRoute(route: Route, id: string, name: string, about = ""): RouteSummary {
   const profile = elevationProfile(route, 160);
   const climbM = profile.points.reduce(
     (sum, point, i) => sum + Math.max(point.elevationM - (profile.points[i - 1]?.elevationM ?? point.elevationM), 0),
@@ -81,6 +83,7 @@ export function summariseRoute(route: Route, id: string, name: string): RouteSum
   return {
     id,
     name,
+    about,
     closed: route.closed,
     lengthM: route.length,
     climbM,

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { islandSun, LOWEST_SUN_DEG, sunDirection, sunPosition, TIMES_OF_DAY } from "./sun";
+import { describeLight, islandSun, LOWEST_SUN_DEG, sunDirection, sunPosition, TIMES_OF_DAY } from "./sun";
 
 const EQUINOX = 81; // 22 March
 const at = (hours: number, month = 2, day = 21): Date => new Date(2026, month, day, Math.floor(hours), Math.round((hours % 1) * 60));
@@ -81,5 +81,16 @@ describe("islandSun", () => {
     expect(islandSun(night, "afternoon").elevationDeg).toBeGreaterThan(12);
     expect(islandSun(night, "afternoon").elevationDeg).toBeLessThan(35);
     expect(Object.keys(TIMES_OF_DAY)).toEqual(["clock", "morning", "midday", "afternoon", "sunset"]);
+  });
+});
+
+describe("describeLight", () => {
+  it("names the light on the island in a few words", () => {
+    expect(describeLight(islandSun(at(4), "clock"))).toBe("First light");
+    expect(describeLight(islandSun(at(8), "clock"))).toBe("Morning sun");
+    expect(describeLight(islandSun(at(12.5), "clock"))).toBe("Midday sun");
+    expect(describeLight(islandSun(at(15.5), "clock"))).toBe("Afternoon sun");
+    expect(describeLight(islandSun(at(17.2), "clock"))).toBe("Golden hour");
+    expect(describeLight(islandSun(at(22), "clock"))).toBe("Last light");
   });
 });

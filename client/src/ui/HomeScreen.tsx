@@ -3,6 +3,7 @@ import { Logo } from "../brand/Logo";
 import type { Profile } from "../profile/profile";
 import { MIN_PROFILE_RANGE_M, type RouteSummary } from "../ride/profile";
 import type { Metric, TrainerLink } from "../trainer/link";
+import { describeLight, islandSun, type TimeOfDay } from "../world/sun";
 
 export interface HomeScreenProps {
   link: TrainerLink;
@@ -15,6 +16,9 @@ export interface HomeScreenProps {
   onRide: () => void;
   onDevices: () => void;
   onProfile: () => void;
+  onSettings: () => void;
+  /** The time of day the rider has chosen for the island. */
+  timeOfDay: TimeOfDay;
 }
 
 const READINESS: { metric: Metric; label: string; id: string }[] = [
@@ -35,13 +39,45 @@ function ProfileStrip({ summary }: { summary: RouteSummary }) {
   return (
     <svg class="route-profile" viewBox={`0 0 ${width} ${height}`} preserveAspectRatio="none" role="img" aria-label="Elevation profile">
       <polygon points={`0,${height} ${line.join(" ")} ${width},${height}`} />
-      <polyline points={line.join(" ")} />
+      {/* pathLength lets the line draw itself in, whatever its real length. */}
+      <polyline points={line.join(" ")} pathLength={1} />
     </svg>
   );
 }
 
 /** The first screen: what you are about to ride, whether your devices are ready, and one way in. */
-export function HomeScreen({ link, routes, routeId, onChooseRoute, profile, onRide, onDevices, onProfile }: HomeScreenProps) {
+/**
+ * Footage of each route, recorded from the game, behind the page. Only the chosen route's plays;
+ * the others wait, faded out. A still stands in until a video loads, and for riders who have asked
+ * their system for less motion.
+ */
+function Backdrop({ routes, chosen }: { routes: RouteSummary[]; chosen: string | null }) {
+  return (
+    <div class="home-backdrop" aria-hidden="true">
+      {routes.map((route) => (
+        <video
+          key={route.id}
+          data-route={route.id}
+          class={route.id === chosen ? "on" : ""}
+          src={`/brand/routes/${route.id}.mp4`}
+          poster={`/brand/routes/${route.id}.jpg`}
+          muted
+          loop
+          playsInline
+          preload={route.id === chosen ? "auto" : "metadata"}
+          ref={(video) => {
+            if (!video) return;
+            const still = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+            if (route.id === chosen && !still) void video.play?.()?.catch(() => {});
+            else video.pause?.();
+          }}
+        />
+      ))}
+    </div>
+  );
+}
+
+export function HomeScreen({ link, routes, routeId, onChooseRoute, profile, onRide, onDevices, onProfile, onSettings, timeOfDay }: HomeScreenProps) {
   const state = link.state.value;
   const online = link.status.value === "open";
   const list = Array.isArray(routes) ? routes : [];
@@ -51,19 +87,30 @@ export function HomeScreen({ link, routes, routeId, onChooseRoute, profile, onRi
 
   return (
     <main class="home">
+      <Backdrop routes={list} chosen={route?.id ?? null} />
       <header class="home-header">
         <Logo size={44} />
-        <button type="button" class="quiet" onClick={onProfile}>
-          {profile.name ? `${profile.name}, ${profile.riderKg} kg` : "Set up your profile"}
-        </button>
+        <nav class="home-nav" aria-label="Rider and settings">
+          <button type="button" class="quiet" onClick={onProfile}>
+            {profile.name ? `${profile.name}, ${profile.riderKg} kg` : "Set up your profile"}
+          </button>
+          <button type="button" class="quiet" onClick={onSettings}>
+            Settings
+          </button>
+        </nav>
       </header>
 
       <section class="home-route">
-        <p class="home-line">{BRAND.line}</p>
-        <h1>{route?.name ?? "The island"}</h1>
+        <p class="home-light" data-testid="island-light">
+          {describeLight(islandSun(new Date(), timeOfDay))} on the island
+        </p>
+        <h1 key={route?.id ?? "none"}>{route?.name ?? "The island"}</h1>
+        <p class="home-line" data-testid="route-about" key={`about-${route?.id ?? "none"}`}>
+          {route?.about || BRAND.line}
+        </p>
         {route && (
           <>
-            <dl class="route-facts">
+            <dl class="route-facts" key={`facts-${route.id}`}>
               <div>
                 <dd data-testid="route-length">{(route.lengthM / 1000).toFixed(1)} km</dd>
                 <dt>long</dt>
@@ -78,7 +125,7 @@ export function HomeScreen({ link, routes, routeId, onChooseRoute, profile, onRi
                 <dt>{route.closed ? "at the steepest" : "on average"}</dt>
               </div>
             </dl>
-            <ProfileStrip summary={route} />
+            <ProfileStrip summary={route} key={`profile-${route.id}`} />
           </>
         )}
         {list.length > 1 && (

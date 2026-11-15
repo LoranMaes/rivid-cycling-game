@@ -10,6 +10,8 @@ export const WORLD_VERSION = 3;
 export interface RouteInfo {
   id: string;
   name: string;
+  /** A line about the route. */
+  about?: string;
   /** A loop: the last point leads back to the first. */
   closed: boolean;
   centreline: string;

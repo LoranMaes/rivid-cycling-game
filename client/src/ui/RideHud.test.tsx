@@ -40,6 +40,7 @@ function props(change: Partial<RideHudProps> = {}): RideHudProps {
     profile: elevationProfile(route, 101),
     outline: routeOutline(route, 101),
     frameMs: 11.1,
+    showFrameRate: false,
     ...change,
   };
 }

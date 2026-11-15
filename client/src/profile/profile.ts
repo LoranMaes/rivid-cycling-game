@@ -48,6 +48,7 @@ export function validateProfile(input: unknown): Profile {
   };
 }
 
+// Named after an earlier working title of the game; kept so saved profiles survive the renaming.
 const KEY = "caldera.profile.v1";
 
 /** Keeps the profile in the browser's local storage. Never throws: a blocked store just forgets. */

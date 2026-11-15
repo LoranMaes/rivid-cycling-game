@@ -12,6 +12,7 @@ import { createRecorder, type RideSample, type RideSummary } from "../ride/recor
 import { createResolutionGovernor } from "../ride/resolution";
 import { createRide } from "../ride/rideLoop";
 import { createRoute, type Route } from "../ride/route";
+import { QUALITY, type Settings } from "../settings/settings";
 import type { TrainerLink } from "../trainer/link";
 import { loadWorld } from "../world/loadWorld";
 import { createWorldView, type WorldView } from "../world/scene";
@@ -20,8 +21,6 @@ import "../world/viewer"; // for the window.worldReady declaration
 
 /** A ride shorter than this is not worth a summary. */
 const MIN_RIDE_S = 5;
-/** Render at most this many pixels per CSS pixel; full Retina resolution costs more than it shows. */
-const MAX_PIXEL_RATIO = 1.5;
 const HUD_INTERVAL_MS = 120;
 
 /** A finished ride: every second of it, and its totals. */
@@ -35,6 +34,8 @@ export interface RideViewProps {
   /** Called when the rider leaves, with the ride if there was enough of one to keep. */
   onExit: (result?: RideResult) => void;
   profile: Profile;
+  /** Picture quality, the time of day on the island, and the frame-rate readout. */
+  settings: Settings;
   /** Which of the world's routes to ride; the first when not given or not known. */
   routeId?: string | null;
   /** Metres along the route to start at. For development and screenshots. */
@@ -42,7 +43,7 @@ export interface RideViewProps {
 }
 
 /** The world, ridden from the trainer's power. Escape leaves. */
-export function RideView({ link, onExit, profile, routeId = null, startAtM = 0 }: RideViewProps) {
+export function RideView({ link, onExit, profile, settings, routeId = null, startAtM = 0 }: RideViewProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [message, setMessage] = useState<string | null>(null);
   /** Share of the world loaded, 0 to 1; `null` once the ride is running. */
@@ -77,7 +78,8 @@ export function RideView({ link, onExit, profile, routeId = null, startAtM = 0 }
       }
       if (stopped) return;
 
-      const world = createWorldView(canvas, data);
+      const quality = QUALITY[settings.quality];
+      const world = createWorldView(canvas, data, undefined, { shadowMapSize: quality.shadowMapSize });
       view = world;
       const chosen = data.routes.find((entry) => entry.info.id === routeId) ?? data.routes[0];
       if (!chosen) {
@@ -121,7 +123,7 @@ export function RideView({ link, onExit, profile, routeId = null, startAtM = 0 }
         world.resize(
           window.innerWidth,
           window.innerHeight,
-          Math.min(window.devicePixelRatio, MAX_PIXEL_RATIO) * resolution.ratio,
+          Math.min(window.devicePixelRatio, quality.maxPixelRatio) * resolution.ratio,
         );
       window.addEventListener("resize", resize);
       cleanups.push(() => window.removeEventListener("resize", resize));
@@ -175,7 +177,7 @@ export function RideView({ link, onExit, profile, routeId = null, startAtM = 0 }
         });
 
         // The sun stands where the rider's clock says, and moves as the ride goes on.
-        world.setSun(islandSun(new Date(), "clock"));
+        world.setSun(islandSun(new Date(), settings.timeOfDay));
         const pose = cameraPose(route, ride.state);
         world.camera.position.set(...pose.position);
         world.camera.up.set(0, 1, 0);
@@ -211,6 +213,7 @@ export function RideView({ link, onExit, profile, routeId = null, startAtM = 0 }
             profile: elevation,
             outline,
             frameMs,
+            showFrameRate: settings.showFrameRate,
           });
         }
         frameRequest = requestAnimationFrame(frame);
@@ -225,7 +228,7 @@ export function RideView({ link, onExit, profile, routeId = null, startAtM = 0 }
       for (const cleanup of cleanups) cleanup();
       view?.dispose();
     };
-  }, [link, onExit, startAtM, profile, routeId]);
+  }, [link, onExit, startAtM, profile, routeId, settings]);
 
   return (
     <div class="ride">

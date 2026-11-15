@@ -87,6 +87,12 @@ CLIMB_CORRIDOR_M = 430.0  # how far a traverse runs to either side before it tur
 CLIMB_MAX_LENGTH_M = 15000.0
 HAIRPIN_RADIUS_M = 14.0
 
+# A line about each route, shown on the start screen.
+ROUTE_ABOUT = {
+    "loop": "Out along the lava coast and back above it. Close to level, with the sea beside you.",
+    "climb": "From the coast road to the crater rim: six hairpins and a view that keeps growing.",
+}
+
 # What the finished routes must satisfy; the build fails otherwise.
 LIMITS = {
     "loop": {"km": (8.5, 11.5), "grade": (-0.04, 0.04)},
@@ -929,6 +935,7 @@ def main() -> None:
             {
                 "id": route["id"],
                 "name": route["name"],
+                "about": ROUTE_ABOUT.get(route["id"], ""),
                 "closed": route["closed"],
                 "centreline": file,
                 "pointCount": int(len(centre)),

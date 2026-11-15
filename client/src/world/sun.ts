@@ -82,3 +82,12 @@ export function islandSun(now: Date, time: TimeOfDay): SunPosition {
   const fixed = TIMES_OF_DAY[time].hours;
   return islandSunAt(fixed ?? now.getHours() + now.getMinutes() / 60 + now.getSeconds() / 3600, dayOfYear(now));
 }
+
+/** A few words for the light on the island, for the start screen. */
+export function describeLight({ azimuthDeg, elevationDeg }: SunPosition): string {
+  const morning = azimuthDeg < 180;
+  if (elevationDeg <= LOWEST_SUN_DEG + 0.01) return morning ? "First light" : "Last light";
+  if (elevationDeg < 16) return morning ? "Early light" : "Golden hour";
+  if (elevationDeg > 62) return "Midday sun";
+  return morning ? "Morning sun" : "Afternoon sun";
+}

@@ -26,7 +26,10 @@ const loop = (() => {
   return createRoute(samples, 1, true);
 })();
 const loadSummaries = () =>
-  Promise.resolve([summariseRoute(loop, "loop", "Coastal loop"), summariseRoute(climb, "climb", "Volcano climb")]);
+  Promise.resolve([
+    summariseRoute(loop, "loop", "Coastal loop", "Out along the lava coast and back."),
+    summariseRoute(climb, "climb", "Volcano climb", "From the coast road to the crater rim."),
+  ]);
 const missing = () => Promise.reject(new Error("world.json is missing"));
 
 const device = (id: string, name: string, service: Device["services"][number]): Device => ({
@@ -49,7 +52,7 @@ describe("start screen", () => {
   it("carries the brand and one clear way to start", async () => {
     render(<App link={createFakeLink(paired)} loadSummaries={loadSummaries} />);
     await settle();
-    expect(screen.getByRole("img", { name: "Caldera" })).toBeTruthy();
+    expect(screen.getByRole("img", { name: "Rivid" })).toBeTruthy();
     expect(screen.getByRole("heading", { name: "Coastal loop" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Start riding" })).toBeTruthy();
   });
@@ -74,6 +77,32 @@ describe("start screen", () => {
     expect(screen.getByTestId("route-climb").textContent).toBe("64 m");
     expect(screen.getByTestId("route-grade").parentElement?.textContent).toBe("6.2%on average");
     expect(screen.getByRole("radio", { name: /Volcano climb/ }).getAttribute("aria-checked")).toBe("true");
+  });
+
+  it("says a line about the route chosen", async () => {
+    render(<App link={createFakeLink(paired)} loadSummaries={loadSummaries} />);
+    await settle();
+    expect(screen.getByTestId("route-about").textContent).toBe("Out along the lava coast and back.");
+    fireEvent.click(screen.getByRole("radio", { name: /Volcano climb/ }));
+    expect(screen.getByTestId("route-about").textContent).toBe("From the coast road to the crater rim.");
+  });
+
+  it("says what the light is on the island right now", async () => {
+    render(<App link={createFakeLink(paired)} loadSummaries={loadSummaries} />);
+    await settle();
+    expect(screen.getByTestId("island-light").textContent).toMatch(
+      /^(First light|Early light|Morning sun|Midday sun|Afternoon sun|Golden hour|Last light) on the island$/,
+    );
+  });
+
+  it("plays footage of the chosen route behind the page, and only of that one", async () => {
+    render(<App link={createFakeLink(paired)} loadSummaries={loadSummaries} />);
+    await settle();
+    const showing = (): string[] =>
+      [...document.querySelectorAll<HTMLElement>(".home-backdrop video")].filter((video) => video.classList.contains("on")).map((video) => video.dataset.route ?? "");
+    expect(showing()).toEqual(["loop"]);
+    fireEvent.click(screen.getByRole("radio", { name: /Volcano climb/ }));
+    expect(showing()).toEqual(["climb"]);
   });
 
   it("rides the route that was chosen", async () => {

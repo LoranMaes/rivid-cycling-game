@@ -30,7 +30,7 @@ function deviceName(state: State, id: string | null): string {
   return state.devices.find((device) => device.id === id)?.name ?? id;
 }
 
-export function DevicesScreen({ link, onRide, onBack }: { link: TrainerLink; onRide?: () => void; onBack?: () => void }) {
+export function DevicesScreen({ link, onRide }: { link: TrainerLink; onRide?: () => void }) {
   const state = link.state.value;
   const [problem, setProblem] = useState<string | null>(null);
 
@@ -51,13 +51,8 @@ export function DevicesScreen({ link, onRide, onBack }: { link: TrainerLink; onR
   };
 
   return (
-    <main class="devices">
+    <div class="devices">
       <header class="devices-header">
-        {onBack && (
-          <button type="button" class="quiet" onClick={onBack}>
-            Back
-          </button>
-        )}
         <h1>Devices</h1>
         <label class="switch">
           <input
@@ -95,7 +90,11 @@ export function DevicesScreen({ link, onRide, onBack }: { link: TrainerLink; onR
       )}
 
       <section class="sources">
-        <h2>Data sources</h2>
+        <h2>Where each reading comes from</h2>
+        <p class="sheet-note">
+          A trainer measures power and cadence itself. Connect a separate power meter only if you prefer its numbers;
+          it is then used automatically.
+        </p>
         {METRICS.map(({ metric, label, services }) => {
           const capable = state.devices.filter(
             (device) =>
@@ -121,7 +120,7 @@ export function DevicesScreen({ link, onRide, onBack }: { link: TrainerLink; onR
           );
         })}
       </section>
-    </main>
+    </div>
   );
 }
 

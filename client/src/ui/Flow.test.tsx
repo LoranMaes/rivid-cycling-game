@@ -1,6 +1,7 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/preact";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { DEFAULT_PROFILE, type Profile, type ProfileStore } from "../profile/profile";
+import { DEFAULT_SETTINGS, type Settings, type SettingsStore } from "../settings/settings";
 import { summariseRoute } from "../ride/profile";
 import type { RideSample } from "../ride/recorder";
 import { createRoute } from "../ride/route";
@@ -134,9 +135,9 @@ describe("end of a ride", () => {
     fireEvent.click(screen.getByRole("button", { name: "Save .FIT file" }));
     expect(saveFile).toHaveBeenCalledTimes(1);
     const [name, bytes] = saveFile.mock.calls[0] as [string, Uint8Array];
-    expect(name).toBe("caldera-2026-11-15-1600.fit");
+    expect(name).toBe("rivid-2026-11-15-1600.fit");
     expect(new TextDecoder().decode(bytes.slice(8, 12))).toBe(".FIT");
-    expect(screen.getByText(/Saved caldera-2026-11-15-1600.fit/)).toBeTruthy();
+    expect(screen.getByText(/Saved rivid-2026-11-15-1600.fit/)).toBeTruthy();
   });
 
   it("Done returns to the start screen", async () => {
@@ -166,5 +167,62 @@ describe("end of a ride", () => {
     fireEvent.click(screen.getByRole("button", { name: "finish" }));
     expect(screen.getByTestId("summary-power").textContent).toBe("– W");
     expect(screen.getByTestId("summary-heart-rate").textContent).toBe("– bpm");
+  });
+});
+
+describe("settings", () => {
+  function settingsMemory(initial: Settings = DEFAULT_SETTINGS): SettingsStore & { saved: Settings[] } {
+    let current = initial;
+    const saved: Settings[] = [];
+    return { saved, load: () => current, save: (settings) => void (saved.push(settings), (current = settings)) };
+  }
+  /** A stand-in ride that shows the settings it was given. */
+  const SettingsRide = ({ settings }: RideViewProps) => (
+    <p data-testid="ride-settings">
+      {settings.quality} {settings.timeOfDay} {String(settings.showFrameRate)}
+    </p>
+  );
+
+  it("lets the rider choose picture quality, time of day and the frame-rate readout, and rides with them", async () => {
+    const store = settingsMemory();
+    render(<App link={createFakeLink()} loadSummaries={loadSummaries} profileStore={memoryStore()} settingsStore={store} Ride={SettingsRide} />);
+    await settle();
+    fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+    expect(screen.getByRole("heading", { name: "Display" })).toBeTruthy();
+    expect(screen.getByRole("radio", { name: /Balanced/ }).getAttribute("aria-checked")).toBe("true");
+
+    fireEvent.click(screen.getByRole("radio", { name: /Fastest/ }));
+    fireEvent.click(screen.getByRole("radio", { name: "Sunset" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "Show the frame rate while riding" }));
+    expect(store.saved.at(-1)).toEqual({ quality: "fast", timeOfDay: "sunset", showFrameRate: true });
+    expect(screen.getByRole("radio", { name: /Fastest/ }).getAttribute("aria-checked")).toBe("true");
+
+    fireEvent.click(screen.getByRole("button", { name: "Back" }));
+    fireEvent.click(screen.getByRole("button", { name: "Start riding" }));
+    expect(screen.getByTestId("ride-settings").textContent).toBe("fast sunset true");
+  });
+
+  it("starts from what was saved before", async () => {
+    const store = settingsMemory({ quality: "sharp", timeOfDay: "morning", showFrameRate: false });
+    render(<App link={createFakeLink()} loadSummaries={loadSummaries} profileStore={memoryStore()} settingsStore={store} Ride={SettingsRide} />);
+    await settle();
+    fireEvent.click(screen.getByRole("button", { name: "Start riding" }));
+    expect(screen.getByTestId("ride-settings").textContent).toBe("sharp morning false");
+  });
+
+  it("keeps devices, the rider and the display one step apart", async () => {
+    render(<App link={createFakeLink()} loadSummaries={loadSummaries} profileStore={memoryStore()} settingsStore={settingsMemory()} />);
+    await settle();
+    fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+    const tabs = screen.getByRole("navigation", { name: "Settings" });
+    expect([...tabs.querySelectorAll("button")].map((tab) => tab.textContent)).toEqual(["Devices", "Rider", "Display"]);
+    fireEvent.click(screen.getByRole("button", { name: "Rider" }));
+    expect(screen.getByRole("heading", { name: "Your profile" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Devices" }));
+    expect(screen.getByRole("heading", { name: "Devices" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Display" }));
+    expect(screen.getByRole("heading", { name: "Display" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Back" }));
+    expect(screen.getByRole("button", { name: "Start riding" })).toBeTruthy();
   });
 });

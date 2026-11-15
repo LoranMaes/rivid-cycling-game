@@ -4,6 +4,7 @@
 // activity needs keeps Garmin's SDK (with its own licence) out of what we ship. The tests read
 // every file back with Garmin's decoder, which is what proves this encoder right.
 
+import { BRAND } from "../brand/brand";
 import type { RideSample, RideSummary } from "./recorder";
 
 /** FIT counts seconds from 1989-12-31T00:00:00Z. */
@@ -179,9 +180,9 @@ export function encodeFit(samples: readonly RideSample[], summary: RideSummary):
   return file;
 }
 
-/** A file name for the ride, like `caldera-2026-11-15-1600.fit`. */
+/** A file name for the ride, like `rivid-2026-11-15-1600.fit`. */
 export function fitFileName(startedAt: Date): string {
   const pad = (value: number): string => String(value).padStart(2, "0");
   const day = `${startedAt.getFullYear()}-${pad(startedAt.getMonth() + 1)}-${pad(startedAt.getDate())}`;
-  return `caldera-${day}-${pad(startedAt.getHours())}${pad(startedAt.getMinutes())}.fit`;
+  return `${BRAND.name.toLowerCase()}-${day}-${pad(startedAt.getHours())}${pad(startedAt.getMinutes())}.fit`;
 }

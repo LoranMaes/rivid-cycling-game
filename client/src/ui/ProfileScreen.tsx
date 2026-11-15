@@ -4,11 +4,10 @@ import { type Profile, PROFILE_LIMITS, validateProfile } from "../profile/profil
 export interface ProfileScreenProps {
   profile: Profile;
   onSave: (profile: Profile) => void;
-  onBack: () => void;
 }
 
 /** The rider's own numbers. Weight sets how fast they climb; FTP is for workouts later. */
-export function ProfileScreen({ profile, onSave, onBack }: ProfileScreenProps) {
+export function ProfileScreen({ profile, onSave }: ProfileScreenProps) {
   // Kept as text while typing, so a half-typed number is not corrected under the rider's fingers.
   const [name, setName] = useState(profile.name);
   const [riderKg, setRiderKg] = useState(String(profile.riderKg));
@@ -32,7 +31,7 @@ export function ProfileScreen({ profile, onSave, onBack }: ProfileScreenProps) {
   const text = (set: (value: string) => void) => (event: Event) => set((event.currentTarget as HTMLInputElement).value);
 
   return (
-    <main class="sheet">
+    <div class="profile">
       <form class="sheet-body" onSubmit={save}>
         <h1>Your profile</h1>
         <p class="sheet-note">
@@ -67,11 +66,8 @@ export function ProfileScreen({ profile, onSave, onBack }: ProfileScreenProps) {
           <button type="button" class="cta small" onClick={save}>
             Save
           </button>
-          <button type="button" class="quiet" onClick={onBack}>
-            Back
-          </button>
         </div>
       </form>
-    </main>
+    </div>
   );
 }

@@ -40,6 +40,8 @@ export interface RideHudProps {
   profile: ElevationProfile;
   outline: OutlinePoint[];
   frameMs: number;
+  /** Show how long a frame takes. Off unless the rider asks for it. */
+  showFrameRate: boolean;
 }
 
 export interface JunctionQuestion {
@@ -273,7 +275,8 @@ export function RideHud(props: RideHudProps) {
       </div>
 
       <p class="hud-hint">
-        Esc to leave. {props.frameMs.toFixed(1)} ms a frame, {(1000 / props.frameMs).toFixed(0)} a second.
+        Esc to finish.
+        {props.showFrameRate && ` ${props.frameMs.toFixed(1)} ms a frame, ${(1000 / props.frameMs).toFixed(0)} a second.`}
       </p>
     </div>
   );

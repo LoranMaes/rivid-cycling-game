@@ -117,6 +117,8 @@ async function capture(shots) {
       await mkdir(dirname(path), { recursive: true });
       await writeFile(path, Buffer.from(data, "base64"));
       console.log(`${ready ? "captured" : "NOT READY, captured anyway"}: ${path}`);
+      const loaded = await cdp.send("Runtime.evaluate", { expression: "window.worldReadyMs" });
+      if (process.env.SHOT_TIMING && typeof loaded.result.value === "number") console.log(`  ready after: ${(loaded.result.value / 1000).toFixed(1)} s`);
       const bench = await cdp.send("Runtime.evaluate", { expression: "window.benchMs" });
       if (typeof bench.result.value === "number") console.log(`  frame time: ${bench.result.value.toFixed(2)} ms`);
       for (const problem of new Set(cdp.problems)) console.log(`  page reported: ${String(problem).slice(0, 600)}`);
