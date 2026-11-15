@@ -1,0 +1,10 @@
+[package]
+name = "trainer-core"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+description = "Bluetooth trainer and sensor logic: GATT codecs, simulator, hub"
+
+[dependencies]
+uuid.workspace = true
+thiserror.workspace = true
