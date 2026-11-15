@@ -249,7 +249,20 @@ export interface Finish {
    * @param night 0 by day to 1 once it is fully dark: opens the eye and drains the colour from what is dim
    * @param sunShows 1 with the sun in a clear sky, down to 0 when it has set or is behind cloud: scales its glare
    */
-  render(scene: THREE.Scene, camera: THREE.Camera, dtS: number, timeS: number, sunDirection: THREE.Vector3, night?: number, sunShows?: number): void;
+  /**
+   * @param over drawn after the world into the same picture, with the depth cleared first: the
+   *   rider's own bike, which is closer to the eye than the world's near plane allows
+   */
+  render(
+    scene: THREE.Scene,
+    camera: THREE.Camera,
+    dtS: number,
+    timeS: number,
+    sunDirection: THREE.Vector3,
+    night?: number,
+    sunShows?: number,
+    over?: { scene: THREE.Scene; camera: THREE.Camera } | null,
+  ): void;
   /** Sizes in device pixels. */
   setSize(width: number, height: number): void;
   dispose(): void;
@@ -308,11 +321,19 @@ export function createFinish(renderer: THREE.WebGLRenderer, settings: FinishSett
 
   return {
     settings,
-    render(scene, camera, dtS, timeS, sunDirection, night = 0, sunShows = 1) {
+    render(scene, camera, dtS, timeS, sunDirection, night = 0, sunShows = 1, over = null) {
       // The picture is tone mapped here, once, not by the renderer.
       renderer.toneMapping = THREE.NoToneMapping;
       renderer.setRenderTarget(sceneTarget);
       renderer.render(scene, camera);
+      if (over) {
+        // Over the finished world, in front of everything: only the depth is cleared.
+        const autoClear = renderer.autoClear;
+        renderer.autoClear = false;
+        renderer.clearDepth();
+        renderer.render(over.scene, over.camera);
+        renderer.autoClear = autoClear;
+      }
 
       // Bloom: down six sizes, then back up, keeping some of each wider blur.
       let source: THREE.WebGLRenderTarget = sceneTarget;

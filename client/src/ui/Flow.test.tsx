@@ -245,6 +245,19 @@ describe("settings", () => {
     expect(store.saved.at(-1)?.volumes).toEqual({ master: 0, music: 0.2, effects: DEFAULT_SETTINGS.volumes.effects });
   });
 
+  it("lets the rider keep the island's own weather or choose one, and ride at night", async () => {
+    const store = settingsMemory();
+    render(<App link={createFakeLink()} loadSummaries={loadSummaries} profileStore={memoryStore()} settingsStore={store} />);
+    await settle();
+    fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+    expect(screen.getByRole("radio", { name: "As it is there now" }).getAttribute("aria-checked")).toBe("true");
+    fireEvent.click(screen.getByRole("radio", { name: "Rain" }));
+    fireEvent.click(screen.getByRole("radio", { name: "Night" }));
+    expect(store.saved.at(-1)).toMatchObject({ weather: "rain", timeOfDay: "night" });
+    // Where the weather comes from is said, as its licence asks.
+    expect(screen.getByText(/Weather data by Open-Meteo\.com/)).toBeTruthy();
+  });
+
   it("keeps devices, the rider and the display one step apart", async () => {
     render(<App link={createFakeLink()} loadSummaries={loadSummaries} profileStore={memoryStore()} settingsStore={settingsMemory()} />);
     await settle();

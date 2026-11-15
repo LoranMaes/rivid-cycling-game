@@ -5,7 +5,9 @@ import { MIN_PROFILE_RANGE_M, type RouteSummary } from "../ride/profile";
 import { useState } from "preact/hooks";
 import { generateRoomCode, normaliseRoomCode } from "../multiplayer/protocol";
 import type { Metric, TrainerLink } from "../trainer/link";
-import { describeLight, islandSun, type TimeOfDay } from "../world/sun";
+import { describeConditions } from "../world/conditions";
+import type { TimeOfDay } from "../world/sun";
+import type { Weather } from "../world/weather";
 
 export interface HomeScreenProps {
   link: TrainerLink;
@@ -21,6 +23,8 @@ export interface HomeScreenProps {
   onSettings: () => void;
   /** The time of day the rider has chosen for the island. */
   timeOfDay: TimeOfDay;
+  /** The weather that will be ridden in. */
+  weather: Weather;
   /** The room to ride in with others, or `null` to ride alone. */
   room: string | null;
   onRoom: (room: string | null) => void;
@@ -140,6 +144,7 @@ export function HomeScreen({
   onProfile,
   onSettings,
   timeOfDay,
+  weather,
   room,
   onRoom,
 }: HomeScreenProps) {
@@ -167,7 +172,7 @@ export function HomeScreen({
 
       <section class="home-route">
         <p class="home-light" data-testid="island-light">
-          {describeLight(islandSun(new Date(), timeOfDay))} on the island
+          {describeConditions(new Date(), timeOfDay, weather)} on the island
         </p>
         <h1 key={route?.id ?? "none"}>{route?.name ?? "The island"}</h1>
         <p class="home-line" data-testid="route-about" key={`about-${route?.id ?? "none"}`}>

@@ -19,6 +19,7 @@
 //   headlight   1 on, 0 off; left out, it comes on by itself in the dark
 // For measuring and scripting: bench (frame time), manual (frames drawn on request), debug (window.worldView).
 
+import { createCockpit } from "./cockpit";
 import * as THREE from "three";
 import { createRoute } from "../ride/route";
 import { loadWorld, WorldMissingError } from "./loadWorld";
@@ -86,7 +87,15 @@ export async function startViewer(root: HTMLElement): Promise<void> {
 
   let s = number(params, "s", 120);
   let yaw = number(params, "yaw", 0);
-  let pitch = number(params, "pitch", -2);
+  // "cockpit" shows the rider's own bike: sleeves, bare or bike. It comes with its own lens and tilt.
+  const arms = params.get("cockpit");
+  const cockpit = arms ? createCockpit(view.light, { arms: arms === "bare" ? "bare" : arms === "bike" ? "none" : "sleeves" }) : null;
+  if (cockpit) {
+    view.setOverlay(cockpit.object);
+    view.camera.fov = cockpit.view.fovDeg;
+    view.camera.updateProjectionMatrix();
+  }
+  let pitch = number(params, "pitch", cockpit ? -cockpit.view.pitchDownDeg : -2);
   const eye = number(params, "h", 1.6);
 
   function place(): void {
@@ -186,6 +195,17 @@ export async function startViewer(root: HTMLElement): Promise<void> {
   const frame = (now: number): void => {
     place();
     view.setConditions(conditionsAt(now / 1000));
+    cockpit?.update({
+      timeS: now / 1000,
+      speedMps: number(params, "speed", 28) / 3.6,
+      cadenceRpm: 88,
+      powerW: 210,
+      heartRateBpm: 141,
+      gradePct: route.at(s).gradePct,
+      turn: route.at(s).turn,
+      leanRad: 0,
+      paused: false,
+    });
     view.render(now / 1000);
     frames += 1;
     if (frames === 3) {

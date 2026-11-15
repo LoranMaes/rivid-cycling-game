@@ -21,6 +21,12 @@ const world = vi.hoisted(() => ({
   /** Resolves the loading of the world; until then the loading screen stays up. */
   finishLoading: null as ((data: unknown) => void) | null,
   renders: 0,
+  /** What the ride asked the world to show, most recent last. */
+  conditions: [] as { sun: { elevationDeg: number }; weather?: { rainMmPerHour: number; cloudCover: number } }[],
+  overlays: [] as unknown[],
+  added: [] as unknown[],
+  removed: [] as unknown[],
+  fov: 58,
 }));
 
 vi.mock("../world/loadWorld", () => ({
@@ -31,8 +37,34 @@ vi.mock("../world/loadWorld", () => ({
 }));
 vi.mock("../world/scene", () => ({
   createWorldView: () => ({
-    camera: { position: { set() {} }, up: { set() {} }, lookAt() {}, rotateZ() {} },
+    camera: {
+      position: { set() {} },
+      up: { set() {} },
+      lookAt() {},
+      rotateZ() {},
+      get fov() {
+        return world.fov;
+      },
+      set fov(value: number) {
+        world.fov = value;
+      },
+      updateProjectionMatrix() {},
+    },
+    light: {},
+    headlight: "auto",
     setSun() {},
+    setConditions(conditions: (typeof world.conditions)[number]) {
+      world.conditions.push(conditions);
+    },
+    setOverlay(object: unknown) {
+      world.overlays.push(object);
+    },
+    add(object: unknown) {
+      world.added.push(object);
+    },
+    remove(object: unknown) {
+      world.removed.push(object);
+    },
     render() {
       world.renders += 1;
     },
@@ -41,6 +73,21 @@ vi.mock("../world/scene", () => ({
   }),
 }));
 vi.mock("../world/viewer", () => ({}));
+// The rider's own bike and the other riders are stand-ins too: what is tested is that the ride
+// shows them and takes them away, not how they are drawn.
+vi.mock("../world/cockpit", () => ({
+  createCockpit: (_light: unknown, options: { arms?: string }) => ({
+    object: { cockpit: options.arms },
+    view: { fovDeg: 66, pitchDownDeg: 9 },
+    update() {},
+    dispose() {},
+  }),
+}));
+vi.mock("../world/riderModel", () => ({
+  RIDER_HIDE_M: 400,
+  placeRider() {},
+  createRiderModel: (_light: unknown, look: { jersey: string }) => ({ object: { rider: look.jersey, visible: true }, update() {}, setLook() {}, dispose() {} }),
+}));
 
 /** Five kilometres due east, rising 2%. */
 function island(): WorldData {
@@ -60,6 +107,11 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ["requestAnimationFrame", "cancelAnimationFrame", "performance", "setTimeout", "clearTimeout", "Date"] });
   world.finishLoading = null;
   world.renders = 0;
+  world.conditions = [];
+  world.overlays = [];
+  world.added = [];
+  world.removed = [];
+  world.fov = 58;
   // A trainer that takes the road's gradient, with a rider on it at 200 W.
   link = createFakeLink({ sources: { ...emptyState.sources, control: "trainer" } });
   link.pushTelemetry({ powerW: 200, cadenceRpm: 90, heartRateBpm: 140 });
@@ -396,7 +448,11 @@ describe("riding together", () => {
       const state = { route: "coast", distanceM: 300, direction: 1 as const, speedMps: 8, powerW: 180, cadenceRpm: 85, heartRateBpm: null, paused: false, t: 0 };
       peers.value = [{ id: "a", name: "Ann", colour: 3, state, receivedAt: performance.now() }];
     };
-    return { sent, left, joined, joinGroup, annArrives };
+    const everyoneLeaves = (): void => {
+      roster.value = [];
+      peers.value = [];
+    };
+    return { sent, left, joined, joinGroup, annArrives, everyoneLeaves };
   }
 
   async function ridingIn(group: ReturnType<typeof room>) {
@@ -452,6 +508,12 @@ describe("riding together", () => {
     pass(1);
     expect(screen.getByTestId("group-status").textContent).toBe("2 riding");
     expect(screen.getByRole("list").textContent).toBe("Ann");
+    // And she is on the road, in her own colour.
+    expect(world.added).toHaveLength(1);
+    expect(world.added[0]).toMatchObject({ rider: expect.stringMatching(/^#[0-9a-f]{6}$/) });
+    act(() => group.everyoneLeaves());
+    pass(1);
+    expect(world.removed).toEqual(world.added);
   });
 
   it("leaves the room when the ride ends", async () => {
@@ -467,5 +529,76 @@ describe("riding together", () => {
     await startRiding();
     pass(1);
     expect(screen.queryByTestId("group-room")).toBeNull();
+  });
+});
+
+describe("the moment on the island", () => {
+  const rainy = { cloudCover: 1, rainMmPerHour: 3, windMps: 9, windFromDeg: 40, visibilityM: 6000, temperatureC: 19 };
+  const source = { at: () => rainy, status: () => "live" as const, refresh: () => Promise.resolve() };
+
+  async function ridingUnder(settings = DEFAULT_SETTINGS) {
+    const heard: RideSoundState[] = [];
+    const audio: RideAudio = { start: () => Promise.resolve(), update: (state) => void heard.push({ ...state }), setVolumes() {}, stop() {} };
+    render(<RideView link={link} onExit={onExit} profile={DEFAULT_PROFILE} settings={settings} weatherSource={source} createAudio={() => audio} />);
+    await settle();
+    await act(async () => world.finishLoading?.(island()));
+    await settle();
+    pass(2);
+    return heard;
+  }
+
+  it("shows the island's own weather, every frame", async () => {
+    await ridingUnder();
+    expect(world.conditions.length).toBeGreaterThan(60);
+    expect(world.conditions.at(-1)?.weather).toEqual(rainy);
+  });
+
+  it("shows the weather the rider chose instead, when they chose one", async () => {
+    await ridingUnder({ ...DEFAULT_SETTINGS, weather: "clear" });
+    expect(world.conditions.at(-1)?.weather).toMatchObject({ rainMmPerHour: 0, cloudCover: 0 });
+  });
+
+  it("shows night when the rider chose night, whatever the hour", async () => {
+    await ridingUnder({ ...DEFAULT_SETTINGS, timeOfDay: "night" });
+    expect(world.conditions.at(-1)?.sun.elevationDeg).toBeLessThan(-10);
+  });
+
+  it("lets the rain and the wind be heard, and the night", async () => {
+    const heard = await ridingUnder({ ...DEFAULT_SETTINGS, timeOfDay: "night" });
+    const now = heard.at(-1);
+    expect(now?.rain).toBeGreaterThan(0.5);
+    expect(now?.windMps).toBe(9);
+    expect(now?.night).toBe(1);
+  });
+});
+
+describe("the view from the saddle", () => {
+  async function ridingWith(cockpit: (typeof DEFAULT_SETTINGS)["cockpit"]) {
+    render(<RideView link={link} onExit={onExit} profile={DEFAULT_PROFILE} settings={{ ...DEFAULT_SETTINGS, cockpit }} createAudio={() => null} />);
+    await settle();
+    await act(async () => world.finishLoading?.(island()));
+    await settle();
+    pass(1);
+  }
+
+  it("shows the handlebars and the rider's hands, through the wider lens they were composed for", async () => {
+    await ridingWith("sleeves");
+    expect(world.overlays).toEqual([{ cockpit: "sleeves" }]);
+    expect(world.fov).toBe(66);
+  });
+
+  it("shows bare arms, or the bike alone, when asked", async () => {
+    await ridingWith("bare");
+    expect(world.overlays).toEqual([{ cockpit: "bare" }]);
+    cleanup();
+    world.overlays = [];
+    await ridingWith("bike");
+    expect(world.overlays).toEqual([{ cockpit: "none" }]);
+  });
+
+  it("shows only the road when the rider wants nothing in view", async () => {
+    await ridingWith("off");
+    expect(world.overlays).toEqual([]);
+    expect(world.fov).toBe(58);
   });
 });

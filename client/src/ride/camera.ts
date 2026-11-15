@@ -35,13 +35,21 @@ function overRoad(route: Route, distanceM: number, direction: 1 | -1, height: nu
   ];
 }
 
-export function cameraPose(route: Route, state: RideState): CameraPose {
+/** Where the eye looks: how far up the road, and how high above it. */
+export interface Gaze {
+  aheadM: number;
+  heightM: number;
+}
+/** Up the road, as a rider looks when there is nothing of the bike to see. */
+export const GAZE_AHEAD: Gaze = { aheadM: LOOK_AHEAD_M, heightM: EYE_HEIGHT_M - 0.35 };
+
+export function cameraPose(route: Route, state: RideState, gaze: Gaze = GAZE_AHEAD): CameraPose {
   const { distanceM, direction, speedMps } = state;
   const turn = route.at(distanceM).turn * direction;
   const lean = Math.atan((speedMps * speedMps * turn) / GRAVITY) * HEAD_LEAN_SHARE;
   return {
     position: overRoad(route, distanceM, direction, EYE_HEIGHT_M),
-    lookAt: overRoad(route, distanceM + LOOK_AHEAD_M * direction, direction, EYE_HEIGHT_M - 0.35),
+    lookAt: overRoad(route, distanceM + gaze.aheadM * direction, direction, gaze.heightM),
     rollRad: speedMps > 0 ? Math.min(Math.max(lean, -MAX_ROLL_RAD), MAX_ROLL_RAD) : 0,
   };
 }

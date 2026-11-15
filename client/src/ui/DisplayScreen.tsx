@@ -1,4 +1,5 @@
-import { COCKPITS, type CockpitView, QUALITY, type Quality, type Settings } from "../settings/settings";
+import { COCKPITS, type CockpitView, QUALITY, type Quality, type Settings, type WeatherChoice } from "../settings/settings";
+import { WEATHER_PRESETS, type WeatherPreset } from "../world/weather";
 import { TIMES_OF_DAY, type TimeOfDay } from "../world/sun";
 
 export interface DisplayScreenProps {
@@ -64,10 +65,10 @@ export function DisplayScreen({ settings, onChange }: DisplayScreenProps) {
       <section class="choice-group">
         <h2 id="time-heading">Time of day on the island</h2>
         <p class="sheet-note">
-          The sun stands where your clock says. It never gets dark: before dawn the island holds its first light, after
-          dusk its last.
+          Island time is the real time of the place the island is modelled on: Fogo in Cape Verde, an hour behind
+          Greenwich. When it is night there you ride at night, by moonlight and your lamp. Or fix the time of day.
         </p>
-        <div class="choices choices-small" role="radiogroup" aria-labelledby="time-heading">
+        <div class="choices choices-six" role="radiogroup" aria-labelledby="time-heading">
           {(Object.keys(TIMES_OF_DAY) as TimeOfDay[]).map((time) => (
             <button
               key={time}
@@ -81,6 +82,32 @@ export function DisplayScreen({ settings, onChange }: DisplayScreenProps) {
               <b>{TIMES_OF_DAY[time].label}</b>
             </button>
           ))}
+        </div>
+      </section>
+
+      <section class="choice-group">
+        <h2 id="weather-heading">Weather on the island</h2>
+        <p class="sheet-note">
+          As it is there now, hour by hour: cloud, rain and wind over Fogo. Or choose your own. Weather data by
+          Open-Meteo.com.
+        </p>
+        <div class="choices choices-six" role="radiogroup" aria-labelledby="weather-heading">
+          {(["live", ...Object.keys(WEATHER_PRESETS)] as WeatherChoice[]).map((weather) => {
+            const label = weather === "live" ? "As it is there now" : WEATHER_PRESETS[weather as WeatherPreset].label;
+            return (
+              <button
+                key={weather}
+                type="button"
+                role="radio"
+                class="choice"
+                aria-checked={settings.weather === weather}
+                aria-label={label}
+                onClick={() => onChange({ ...settings, weather })}
+              >
+                <b>{label}</b>
+              </button>
+            );
+          })}
         </div>
       </section>
 

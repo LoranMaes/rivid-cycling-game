@@ -160,6 +160,12 @@ export interface WorldView {
   /** Puts something of the caller's own into the world, and takes it out again. It casts a shadow like everything else. */
   add(object: THREE.Object3D): void;
   remove(object: THREE.Object3D): void;
+  /**
+   * Shows something from the eye itself, over the world: the rider's own handlebars and hands.
+   * The object is in the eye's space (origin at the eye, -z ahead, +y up, metres) and is drawn in
+   * a pass of its own, because it is closer than the world's near plane. `null` takes it away.
+   */
+  setOverlay(object: THREE.Object3D | null): void;
   /** Draws one frame. `timeS` drives the sea and the rain. */
   render(timeS: number): void;
   resize(width: number, height: number, pixelRatio: number): void;
@@ -242,6 +248,12 @@ export function createWorldView(
 
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(FIELD_OF_VIEW, 1, NEAR_M, FAR_M);
+  // What is drawn from the eye over the world (the rider's own bike): its own scene and its own
+  // camera, the same eye with a near plane a hand's breadth away.
+  const overlayScene = new THREE.Scene();
+  const overlayCamera = new THREE.PerspectiveCamera(FIELD_OF_VIEW, 1, 0.05, 5);
+  overlayScene.add(overlayCamera);
+  let overlay: THREE.Object3D | null = null;
 
   // The sky is a picture worked out for where the sun and the Moon stand (see atmosphere.ts). It is
   // kept twice: the clear sky alone, and the same with the cloud layer drawn over it. The second
@@ -832,6 +844,11 @@ export function createWorldView(
     remove(object) {
       scene.remove(object);
     },
+    setOverlay(object) {
+      if (overlay) overlayCamera.remove(overlay);
+      overlay = object;
+      if (object) overlayCamera.add(object);
+    },
     render(timeS) {
       // A frame that took a quarter of a second or more is a pause, not movement.
       const dtS = lastTimeS === null ? 0 : Math.min(Math.max(timeS - lastTimeS, 0), 0.25);
@@ -878,7 +895,16 @@ export function createWorldView(
       if (keyLight[0] + keyLight[1] + keyLight[2] > 0) renderShadows();
       // The sun's glare: none once it has set, and none through cloud.
       const sunShows = smooth(-0.8, 0.3, conditions.sun.elevationDeg) * (keyDir === sunDir ? reaching : 0);
-      finish.render(scene, camera, dtS, timeS, trueSun.set(...sunDir), night, sunShows);
+      if (overlay) {
+        // The same eye and the same lens, focused on what is within arm's reach.
+        overlayCamera.fov = camera.fov;
+        overlayCamera.aspect = camera.aspect;
+        overlayCamera.updateProjectionMatrix();
+        overlayCamera.position.copy(camera.position);
+        overlayCamera.quaternion.copy(camera.quaternion);
+        overlayCamera.updateMatrixWorld(true);
+      }
+      finish.render(scene, camera, dtS, timeS, trueSun.set(...sunDir), night, sunShows, overlay ? { scene: overlayScene, camera: overlayCamera } : null);
       lastTimeS = timeS;
     },
     resize(width, height, pixelRatio) {

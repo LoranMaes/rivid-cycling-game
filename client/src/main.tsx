@@ -1,6 +1,7 @@
 import { render } from "preact";
 import { createWsTrainerLink } from "./trainer/wsLink";
 import { App } from "./ui/App";
+import { createWeatherSource } from "./world/weather";
 import "@fontsource-variable/archivo/wdth.css";
 import "./ui/styles.css";
 
@@ -23,5 +24,5 @@ if (preview) {
 } else {
   const params = new URLSearchParams(location.search);
   const start = params.has("ride") ? "ride" : params.has("devices") ? "devices" : "home";
-  render(<App link={link} start={start} startAtM={Number(params.get("s")) || 0} routeId={params.get("route")} relayUrl={params.get("relay") ?? undefined} room={params.get("room")} />, root);
+  render(<App link={link} start={start} startAtM={Number(params.get("s")) || 0} routeId={params.get("route")} relayUrl={params.get("relay") ?? undefined} room={params.get("room")} weatherSource={createWeatherSource()} />, root);
 }

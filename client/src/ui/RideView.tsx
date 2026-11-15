@@ -5,7 +5,7 @@ import { type GroupChoice, type PlacedRider, placeRiders, riderColour } from "..
 import { createPeerTracker } from "../multiplayer/peers";
 import { createSession, type Session } from "../multiplayer/session";
 import { createVoice } from "../multiplayer/voice";
-import { type CameraPose, cameraPose, carryOver, easeFrom, type PoseCarry, SETTLE_S } from "../ride/camera";
+import { type CameraPose, cameraPose, carryOver, easeFrom, EYE_HEIGHT_M, GAZE_AHEAD, type Gaze, type PoseCarry, SETTLE_S } from "../ride/camera";
 import type { Profile } from "../profile/profile";
 import { createGradeSender } from "../ride/gradeSender";
 import { createNavigator, type Junction, locateJunction, withRoadBeyondStart } from "../ride/junction";
@@ -25,7 +25,10 @@ import type { TrainerLink } from "../trainer/link";
 import { loadWorld } from "../world/loadWorld";
 import { toEarth } from "../world/geo";
 import { createWorldView, type WorldView } from "../world/scene";
-import { islandSun } from "../world/sun";
+import { islandConditions } from "../world/conditions";
+import { createCockpit } from "../world/cockpit";
+import { createRiderModel, placeRider, RIDER_HIDE_M, type RiderModel } from "../world/riderModel";
+import { CLEAR_SKY, rainStrength, WEATHER_PRESETS, type WeatherSource } from "../world/weather";
 import "../world/viewer"; // for the window.worldReady declaration
 
 /** A ride shorter than this is not worth a summary, and is not offered for saving. */
@@ -108,7 +111,14 @@ export interface RideViewProps {
   createAudio?: (options: { ftpW: number }) => RideAudio | null;
   /** Joins a room on a relay. Replaceable so tests need no network. */
   joinGroup?: (options: { url: string; room: string; name: string }) => Session;
+  /** The weather over the island as it really is. Left out, the sky is clear. */
+  weatherSource?: WeatherSource;
 }
+
+/** No weather report: a clear sky, always. */
+const CLEAR_WEATHER: WeatherSource = { at: () => CLEAR_SKY, status: () => "clear", refresh: () => Promise.resolve() };
+/** Other riders lean into bends as this rider's view does: by speed and the bend, up to a limit. */
+const MAX_RIDER_LEAN_RAD = 0.45;
 
 /** A rider who has not given a name still needs one in a room. */
 const NAMELESS = "Rider";
@@ -138,6 +148,7 @@ export function RideView({
   group = null,
   createAudio = browserAudio,
   joinGroup = createSession,
+  weatherSource = CLEAR_WEATHER,
 }: RideViewProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [message, setMessage] = useState<string | null>(null);
@@ -318,6 +329,27 @@ export function RideView({
       let lapsHeard = 0;
       let directionHeard: 1 | -1 = 1;
 
+      // The rider's own bike in view: handlebars, hands, a computer on the bars. It was composed
+      // for a wider lens tipped down a little, as a rider's eyes are when the bars are in sight.
+      const cockpit =
+        settings.cockpit === "off"
+          ? null
+          : createCockpit(world.light, { arms: settings.cockpit === "bike" ? "none" : settings.cockpit });
+      let gaze: Gaze = GAZE_AHEAD;
+      if (cockpit) {
+        world.setOverlay(cockpit.object);
+        world.camera.fov = cockpit.view.fovDeg;
+        world.camera.updateProjectionMatrix();
+        gaze = { aheadM: EYE_HEIGHT_M / Math.tan((cockpit.view.pitchDownDeg * Math.PI) / 180), heightM: 0 };
+        cleanups.push(() => cockpit.dispose());
+      }
+
+      // The other riders, drawn on the road: one model each, made when they first appear.
+      const riders = new Map<string, RiderModel>();
+      cleanups.push(() => {
+        for (const rider of riders.values()) rider.dispose();
+      });
+
       // Riding together: this rider's place goes to the room, and the others' places come back.
       const session = group ? joinGroup({ url: group.url, room: group.room, name: profile.name || NAMELESS }) : null;
       const tracker = session ? createPeerTracker((id) => routes[id]) : null;
@@ -409,11 +441,49 @@ export function RideView({
           for (const rider of session.roster.peek()) {
             voice?.setDistance(rider.id, others.find((other) => other.id === rider.id)?.distanceM ?? null);
           }
+
+          // Each rider placed gets a model on the road; a rider no longer placed loses theirs.
+          for (const [id, model] of riders) {
+            if (others.some((other) => other.id === id)) continue;
+            world.remove(model.object);
+            model.dispose();
+            riders.delete(id);
+          }
+          for (const other of others) {
+            let model = riders.get(other.id);
+            if (!model) {
+              model = createRiderModel(world.light, { jersey: other.colour });
+              riders.set(other.id, model);
+              world.add(model.object);
+            }
+            // Too far to see, or fading out after going quiet: not drawn.
+            model.object.visible = other.distanceM < RIDER_HIDE_M && other.opacity > 0.3;
+            if (!model.object.visible) continue;
+            const [x, y, z] = other.position;
+            const [fx, fy, fz] = other.forward;
+            placeRider(model.object, { x, y, z }, { x: fx, y: fy, z: fz });
+            const reported = session.peers.peek().find((peer) => peer.id === other.id)?.state;
+            const lean = Math.atan((other.speedMps * other.speedMps * other.turn) / 9.81);
+            model.update({
+              timeS: now / 1000,
+              speedMps: other.speedMps,
+              cadenceRpm: reported?.cadenceRpm ?? null,
+              powerW: reported?.powerW ?? null,
+              gradePct: other.gradePct,
+              leanRad: Math.min(Math.max(lean, -MAX_RIDER_LEAN_RAD), MAX_RIDER_LEAN_RAD),
+              turn: other.turn,
+              paused: reported?.paused ?? false,
+            });
+          }
         }
 
-        // The sun stands where the rider's clock says, and moves as the ride goes on.
-        const sun = islandSun(new Date(), settings.timeOfDay);
-        world.setSun(sun);
+        // The moment on the island: its own time of day (or the one chosen) and its own weather (or
+        // the kind chosen). The sun, the Moon, the clouds and the rain all follow.
+        const moment = new Date();
+        const weather = settings.weather === "live" ? weatherSource.at(moment) : WEATHER_PRESETS[settings.weather].weather;
+        const conditions = islandConditions(moment, settings.timeOfDay, weather);
+        world.setConditions(conditions);
+        const sun = conditions.sun;
 
         if (audio) {
           sound.speedMps = ride.state.speedMps;
@@ -425,6 +495,8 @@ export function RideView({
           sound.coast = Math.min(Math.max(1 - (here.y - 20) / (SEA_HEARD_TO_M - 20), 0), 1);
           sound.altitude = Math.min(Math.max(here.y / RIM_M, 0), 1);
           sound.night = Math.min(Math.max((6 - sun.elevationDeg) / 12, 0), 1);
+          sound.rain = rainStrength(weather.rainMmPerHour);
+          sound.windMps = weather.windMps;
           // A cue for the moments worth one: a change of road, a lap, the top of a climb.
           sound.event = changedRoads
             ? "junction"
@@ -437,7 +509,7 @@ export function RideView({
           directionHeard = ride.state.direction;
           audio.update(sound, dt);
         }
-        let pose = cameraPose(seen[navigator.routeId] ?? route, ride.state);
+        let pose = cameraPose(seen[navigator.routeId] ?? route, ride.state, gaze);
         if (changedRoads && shown) carried = { carry: carryOver(shown, pose), before: shown, atMs: now };
         if (carried) {
           const sinceS = (now - carried.atMs) / 1000;
@@ -445,6 +517,17 @@ export function RideView({
           if (sinceS >= SETTLE_S) carried = null;
         }
         shown = pose;
+        cockpit?.update({
+          timeS: now / 1000,
+          speedMps: ride.state.speedMps,
+          cadenceRpm: telemetry?.cadenceRpm ?? null,
+          powerW: telemetry?.powerW ?? null,
+          heartRateBpm: telemetry?.heartRateBpm ?? null,
+          gradePct: ride.state.gradePct,
+          turn: here.turn * ride.state.direction,
+          leanRad: pose.rollRad,
+          paused: held || ride.state.paused,
+        });
         world.camera.position.set(...pose.position);
         world.camera.up.set(0, 1, 0);
         world.camera.lookAt(...pose.lookAt);
@@ -485,6 +568,7 @@ export function RideView({
             frameMs,
             showFrameRate: settings.showFrameRate,
             others: others.map((rider) => ({ x: rider.position[0], z: rider.position[2], colour: rider.colour, name: rider.name })),
+            cockpit: cockpit !== null,
             group: groupHud(),
             onVoice,
             onMute,
@@ -504,7 +588,7 @@ export function RideView({
       // The menu belongs to the ride that opened it: it must not outlive that ride and act on another.
       setMenu(null);
     };
-  }, [link, onExit, startAtM, profile, routeId, settings, group, joinGroup, createAudio]);
+  }, [link, onExit, startAtM, profile, routeId, settings, group, joinGroup, createAudio, weatherSource]);
 
   return (
     <div class="ride">

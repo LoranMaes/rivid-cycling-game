@@ -211,6 +211,9 @@ button.settings-tab[aria-current="page"] { color: var(--paper); border-left-colo
 .choices { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
 .choices-small { grid-template-columns: repeat(5, minmax(0, 1fr)); }
 .choices-four { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.choices-six { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+.choices-six .choice { padding: 14px 12px; }
+.choices-six .choice b { font-size: 16px; }
 .volumes { display: grid; gap: 10px; max-width: 560px; }
 .volume { display: grid; grid-template-columns: 190px 1fr 3ch; align-items: center; gap: 16px; }
 .volume span { color: var(--paper-dim); }
@@ -436,6 +439,9 @@ button.map-toggle[aria-pressed="true"] { background: var(--sulphur); color: var(
   animation: junction-in 0.35s cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 .hud-junction-distance, .hud-junction button { animation: fade-in 0.35s ease both; }
+/* With the handlebars in view the question sits above them, not on the stem and the computer. */
+.with-cockpit .hud-junction { bottom: 38%; }
+.with-cockpit .hud-paused { top: 40%; }
 .hud-junction.leaving { animation: junction-out 0.45s ease forwards; pointer-events: none; }
 .hud-junction.leaving .hud-junction-distance, .hud-junction.leaving button { animation: fade-out 0.45s ease forwards; }
 .hud-junction button:disabled { opacity: 1; }

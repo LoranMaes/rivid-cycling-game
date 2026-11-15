@@ -1,6 +1,7 @@
 import type { ComponentType } from "preact";
 import { useCallback, useEffect, useMemo, useState } from "preact/hooks";
 import { normaliseRoomCode } from "../multiplayer/protocol";
+import { CLEAR_SKY, WEATHER_PRESETS, type WeatherSource } from "../world/weather";
 import { createLocalProfileStore, type Profile, type ProfileStore } from "../profile/profile";
 import type { RouteSummary } from "../ride/profile";
 import type { LinkStatus, TrainerLink } from "../trainer/link";
@@ -43,6 +44,8 @@ export interface AppProps {
   relayUrl?: string;
   /** The room to start in (?room=CODE), so riders can pass a link on. */
   room?: string | null;
+  /** The weather over the island as it really is. Left out, the sky is clear. */
+  weatherSource?: WeatherSource;
   /** Hands a finished file to the browser to save. */
   saveFile?: (name: string, bytes: Uint8Array) => void;
 }
@@ -63,6 +66,7 @@ export function App({
   settingsStore = defaultSettingsStore,
   relayUrl = DEFAULT_RELAY_URL,
   room: firstRoom = null,
+  weatherSource,
   saveFile = downloadFile,
 }: AppProps) {
   const status = link.status.value;
@@ -136,6 +140,7 @@ export function App({
           settings={settings}
           routeId={routeId}
           group={group}
+          {...(weatherSource ? { weatherSource } : {})}
         />}
       {showing === "summary" && result && <RideSummaryScreen result={result} saveFile={saveFile} onDone={goHome} />}
       {(showing === "devices" || showing === "profile" || showing === "display") && (
@@ -166,6 +171,7 @@ export function App({
           onProfile={() => setScreen("profile")}
           onSettings={() => setScreen("display")}
           timeOfDay={settings.timeOfDay}
+          weather={settings.weather === "live" ? (weatherSource?.at(new Date()) ?? CLEAR_SKY) : WEATHER_PRESETS[settings.weather].weather}
           room={room}
           onRoom={setRoom}
         />

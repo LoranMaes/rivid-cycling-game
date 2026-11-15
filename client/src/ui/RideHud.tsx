@@ -54,6 +54,8 @@ export interface RideHudProps {
   frameMs: number;
   /** Show how long a frame takes. Off unless the rider asks for it. */
   showFrameRate: boolean;
+  /** The rider's own handlebars are in view, across the bottom of the picture: things move up out of their way. */
+  cockpit?: boolean;
   /** Riding together: the room and who is in it. Left out or `null` when riding alone. */
   group?: GroupHud | null;
   onVoice?: () => void;
@@ -298,7 +300,7 @@ export function RideHud(props: RideHudProps) {
   const remainingM = props.direction === 1 ? props.routeLengthM - props.distanceM : props.distanceM;
   const wattsPerKg = props.powerW === null ? null : props.powerW / props.riderKg;
   return (
-    <div class="hud" inert={menuOpen}>
+    <div class={props.cockpit ? "hud with-cockpit" : "hud"} inert={menuOpen}>
       <section class="panel glass hud-effort" aria-label="Effort">
         <Reading id="hud-power" class="power" value={show(props.powerW)} unit="W" room={4} />
         <div class="hud-effort-row">

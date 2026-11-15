@@ -55,6 +55,21 @@ describe("sound and view settings", () => {
   });
 });
 
+describe("weather setting", () => {
+  it("starts with the island's own weather, and accepts only the kinds there are", () => {
+    expect(DEFAULT_SETTINGS.weather).toBe("live");
+    for (const weather of ["live", "clear", "cloudy", "overcast", "drizzle", "rain"]) {
+      expect(validateSettings({ weather }).weather).toBe(weather);
+    }
+    expect(validateSettings({ weather: "snow" }).weather).toBe("live");
+    expect(validateSettings({ weather: "constructor" }).weather).toBe("live");
+  });
+
+  it("accepts night as a time of day", () => {
+    expect(validateSettings({ timeOfDay: "night" }).timeOfDay).toBe("night");
+  });
+});
+
 describe("QUALITY", () => {
   it("orders the choices from sharpest to fastest", () => {
     expect(Object.keys(QUALITY)).toEqual(["sharp", "balanced", "fast"]);

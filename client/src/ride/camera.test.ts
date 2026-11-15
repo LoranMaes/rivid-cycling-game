@@ -85,6 +85,19 @@ describe("cameraPose", () => {
   });
 });
 
+describe("looking down at the bars", () => {
+  it("looks at the road surface closer in when asked, which tips the view down", () => {
+    const ahead = cameraPose(road(), riding(50, 8));
+    const down = cameraPose(road(), riding(50, 8), { aheadM: 10, heightM: 0 });
+    const pitch = (pose: typeof ahead): number =>
+      Math.atan2(pose.lookAt[1] - pose.position[1], Math.hypot(pose.lookAt[0] - pose.position[0], pose.lookAt[2] - pose.position[2]));
+    expect((pitch(down) * 180) / Math.PI).toBeCloseTo(-9.1, 0);
+    expect(pitch(ahead)).toBeGreaterThan(pitch(down));
+    // The eye itself does not move.
+    expect(down.position).toEqual(ahead.position);
+  });
+});
+
 describe("changing roads", () => {
   const before = { position: [10, 2, 5] as [number, number, number], lookAt: [20, 1.5, 9] as [number, number, number], rollRad: 0.1 };
   const after = { position: [10.6, 2.1, 5.4] as [number, number, number], lookAt: [22, 1.4, 6] as [number, number, number], rollRad: -0.05 };

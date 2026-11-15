@@ -4,6 +4,10 @@
 
 import { DEFAULT_VOLUMES, type Volumes } from "../audio";
 import { TIMES_OF_DAY, type TimeOfDay } from "../world/sun";
+import { WEATHER_PRESETS, type WeatherPreset } from "../world/weather";
+
+/** The weather over the island: as it really is there now, or a kind chosen by the rider. */
+export type WeatherChoice = "live" | WeatherPreset;
 
 /** What of the rider's own bike is in view. */
 export const COCKPITS = {
@@ -43,6 +47,7 @@ export interface Settings {
   /** Show how long a frame takes, in a corner of the ride. */
   showFrameRate: boolean;
   cockpit: CockpitView;
+  weather: WeatherChoice;
   /** Each from 0 (silent) to 1. */
   volumes: Volumes;
 }
@@ -52,6 +57,7 @@ export const DEFAULT_SETTINGS: Settings = {
   timeOfDay: "clock",
   showFrameRate: false,
   cockpit: "sleeves",
+  weather: "live",
   volumes: { ...DEFAULT_VOLUMES },
 };
 
@@ -74,6 +80,10 @@ export function validateSettings(input: unknown): Settings {
         : DEFAULT_SETTINGS.timeOfDay,
     showFrameRate: typeof raw.showFrameRate === "boolean" ? raw.showFrameRate : DEFAULT_SETTINGS.showFrameRate,
     cockpit: typeof raw.cockpit === "string" && Object.hasOwn(COCKPITS, raw.cockpit) ? (raw.cockpit as CockpitView) : DEFAULT_SETTINGS.cockpit,
+    weather:
+      raw.weather === "live" || (typeof raw.weather === "string" && Object.hasOwn(WEATHER_PRESETS, raw.weather))
+        ? (raw.weather as WeatherChoice)
+        : DEFAULT_SETTINGS.weather,
     volumes: {
       master: volume(volumes.master, DEFAULT_SETTINGS.volumes.master),
       music: volume(volumes.music, DEFAULT_SETTINGS.volumes.music),
