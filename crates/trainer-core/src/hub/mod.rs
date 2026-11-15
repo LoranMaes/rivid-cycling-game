@@ -3,6 +3,7 @@
 //! It is one actor task that owns all state. Everything slow (connecting, scanning, writing to the
 //! trainer) runs in helper tasks that report back with a message, so the actor never blocks.
 
+mod control;
 mod devices;
 mod telemetry;
 
@@ -13,16 +14,21 @@ use tokio::sync::{broadcast, mpsc, oneshot, watch};
 use tokio::time::{Instant, MissedTickBehavior};
 
 use crate::config::{HubConfig, RememberedDevice};
+use crate::gatt::ftms::{ControlCommand, MachineStatus};
+use crate::gatt::uuids;
 use crate::sim::SimTransport;
 use crate::transport::{DeviceInfo, Notification, Transport, TransportError};
 use crate::wire::{
-    Capabilities, ControlState, Device, DeviceKind, DeviceStatus, DeviceStatusEntry, ErrorCode, Metric,
+    Capabilities, ControlMode, ControlState, Device, DeviceKind, DeviceStatus, DeviceStatusEntry, ErrorCode, Metric,
     SimulationParams, Sources, State, Telemetry,
 };
+use control::{ControlTracker, Target};
 use devices::{Conn, Entry, Setup};
 
 const TELEMETRY_INTERVAL: Duration = Duration::from_millis(250);
 const SIM_PREFIX: &str = "sim:";
+/// Seconds to wait before each reconnect attempt; the last value repeats.
+const RETRY_DELAYS_S: [u64; 5] = [1, 2, 4, 8, 10];
 
 pub struct Transports {
     /// Real Bluetooth, or `None` when there is no usable adapter.
@@ -43,6 +49,7 @@ pub enum Request {
 }
 
 #[derive(Debug, Clone, PartialEq)]
+#[allow(clippy::large_enum_variant)]
 pub enum HubEvent {
     Telemetry(Telemetry),
     State(State),
@@ -106,6 +113,14 @@ enum Msg {
     Connected { device_id: String, generation: u64, result: Result<Setup, TransportError> },
     Notification { device_id: String, generation: u64, notification: Notification },
     LinkLost { device_id: String, generation: u64 },
+    Retry { device_id: String, generation: u64 },
+    ControlDone {
+        device_id: String,
+        generation: u64,
+        target: Target,
+        waiters: Vec<Reply>,
+        result: Result<(), HubError>,
+    },
 }
 
 /// A cheap handle to the hub. The hub stops when the last handle is dropped.
@@ -135,6 +150,7 @@ impl Hub {
             devices: Vec::new(),
             overrides: config.source_overrides.clone(),
             remembered: config.remembered.clone(),
+            control: ControlTracker::default(),
         };
         actor.start(config.simulator_mode);
         tokio::spawn(actor.run(rx));
@@ -177,10 +193,29 @@ struct Actor {
     devices: Vec<Entry>,
     overrides: Sources,
     remembered: Vec<RememberedDevice>,
+    control: ControlTracker,
 }
 
 impl Actor {
     fn start(&mut self, simulator_mode: bool) {
+        let can_reconnect = self.transports.ble.is_some();
+        for device in self.remembered.clone() {
+            let mut entry = Entry::discovered(DeviceInfo {
+                id: device.id.clone(),
+                name: device.name,
+                kind: DeviceKind::Ble,
+                rssi: None,
+                services: device.services,
+            });
+            if can_reconnect {
+                entry.status = DeviceStatus::Reconnecting;
+                entry.retry = Some(0);
+            }
+            self.devices.push(entry);
+            if can_reconnect {
+                self.start_connect(&device.id, None);
+            }
+        }
         if simulator_mode {
             self.set_simulator_mode(true);
         }
@@ -210,9 +245,19 @@ impl Actor {
             Msg::Notification { device_id, generation, notification } => {
                 if let Some(conn) = self.live_conn(&device_id, generation) {
                     conn.data.apply(&notification, Instant::now());
+                    self.watch_status(&device_id, &notification);
                 }
             }
             Msg::LinkLost { device_id, generation } => self.link_lost(&device_id, generation),
+            Msg::Retry { device_id, generation } => {
+                let due = self.entry(&device_id).is_some_and(|e| e.generation == generation && e.retry.is_some());
+                if due {
+                    self.start_connect(&device_id, None);
+                }
+            }
+            Msg::ControlDone { device_id, generation, target, waiters, result } => {
+                self.control_done(&device_id, generation, target, waiters, result)
+            }
         }
     }
 
@@ -237,9 +282,11 @@ impl Actor {
                     Err(HubError::NotConnected)
                 }
             }
-            Request::SetErgTarget { .. } | Request::SetSimulation(_) => {
-                Err(HubError::Internal("not implemented".into()))
+            Request::SetErgTarget { watts } => {
+                let watts = i16::try_from(watts).unwrap_or(i16::MAX);
+                return self.request_control(Target::Erg { watts }, reply);
             }
+            Request::SetSimulation(params) => return self.request_control(Target::Simulation(params), reply),
         };
         self.publish();
         let _ = reply.send(result);
@@ -342,6 +389,7 @@ impl Actor {
                 entry.info = info;
                 entry.placeholder = false;
                 entry.status = DeviceStatus::Connected;
+                entry.retry = None;
                 entry.conn = Some(Conn { link, features, power_range, data: Default::default() });
                 let (kind, id) = (entry.info.kind, device_id.to_owned());
                 self.spawn_task(|tx| devices::forward_notifications(tx, id, generation, notifications));
@@ -355,9 +403,14 @@ impl Actor {
                 for waiter in waiters {
                     let _ = waiter.send(Ok(()));
                 }
+                self.resend_target(device_id);
             }
             Err(error) => {
-                if entry.placeholder {
+                if let Some(attempt) = entry.retry {
+                    // Still reconnecting: keep the device listed and try again later.
+                    entry.retry = Some(attempt + 1);
+                    self.schedule_retry(device_id);
+                } else if entry.placeholder {
                     self.devices.retain(|entry| entry.info.id != device_id);
                 } else {
                     entry.status = DeviceStatus::Discovered;
@@ -372,12 +425,25 @@ impl Actor {
     }
 
     fn disconnect(&mut self, device_id: &str) -> Result<(), HubError> {
+        let controls = self.control.device.as_deref() == Some(device_id);
+        let release = controls && self.control.granted;
         let entry = self.entry(device_id).ok_or(HubError::UnknownDevice)?;
+        if release && let Some(conn) = entry.conn.take() {
+            // Hand the trainer back cleanly before hanging up. Best effort.
+            tokio::spawn(async move {
+                let _ = conn.link.write(uuids::FTMS_CONTROL_POINT, &ControlCommand::Reset.encode()).await;
+                conn.link.disconnect().await;
+            });
+        }
         entry.close(HubError::NotConnected);
+        if controls {
+            self.control.reset();
+        }
         self.remembered.retain(|device| device.id != device_id);
         Ok(())
     }
 
+    /// The link dropped without anyone asking: keep the device and try to get it back.
     fn link_lost(&mut self, device_id: &str, generation: u64) {
         let Some(entry) = self.entry(device_id).filter(|entry| entry.generation == generation) else {
             return;
@@ -385,9 +451,144 @@ impl Actor {
         if entry.conn.take().is_none() {
             return;
         }
-        entry.status = DeviceStatus::Discovered;
-        self.emit(HubEvent::DeviceLost { device_id: device_id.to_owned(), reconnecting: false });
+        entry.status = DeviceStatus::Reconnecting;
+        entry.retry = Some(0);
+        if self.control.device.as_deref() == Some(device_id) {
+            // The trainer forgets control and its target with the link; `desired` is kept for the resend.
+            self.control.granted = false;
+            self.control.applied = None;
+        }
+        self.emit(HubEvent::DeviceLost { device_id: device_id.to_owned(), reconnecting: true });
         self.publish();
+        self.schedule_retry(device_id);
+    }
+
+    fn schedule_retry(&mut self, device_id: &str) {
+        let Some(entry) = self.entry(device_id) else { return };
+        let Some(attempt) = entry.retry else { return };
+        let delay = RETRY_DELAYS_S[(attempt as usize).min(RETRY_DELAYS_S.len() - 1)];
+        let (generation, device_id) = (entry.generation, device_id.to_owned());
+        self.spawn_task(|tx| async move {
+            tokio::time::sleep(Duration::from_secs(delay)).await;
+            if let Some(tx) = tx.upgrade() {
+                let _ = tx.send(Msg::Retry { device_id, generation }).await;
+            }
+        });
+    }
+
+    // ------------------------------------------------------------------ trainer control
+
+    fn request_control(&mut self, target: Target, reply: Reply) {
+        let checked = match self.source(Metric::Control).and_then(|entry| Some((entry, entry.conn.as_ref()?))) {
+            Some((entry, conn)) => {
+                target.validated(conn.features, conn.power_range).map(|target| (entry.info.id.clone(), target))
+            }
+            None => Err(HubError::NotConnected),
+        };
+        let (device_id, target) = match checked {
+            Ok(checked) => checked,
+            Err(error) => {
+                let _ = reply.send(Err(error));
+                return;
+            }
+        };
+        if self.control.device.as_deref() != Some(device_id.as_str()) {
+            self.control.reset();
+            self.control.device = Some(device_id);
+        }
+        self.control.desired = Some(target);
+        if self.control.busy {
+            // Only the newest waiting target is worth writing; older ones are superseded.
+            if let Some((_, superseded)) = self.control.pending.replace((target, vec![reply])) {
+                for waiter in superseded {
+                    let _ = waiter.send(Ok(()));
+                }
+            }
+            return;
+        }
+        self.start_control(target, vec![reply]);
+    }
+
+    fn start_control(&mut self, target: Target, waiters: Vec<Reply>) {
+        let live = self.control.device.clone().and_then(|device_id| {
+            let entry = self.devices.iter().find(|entry| entry.info.id == device_id)?;
+            Some((device_id, entry.generation, entry.conn.as_ref()?.link.clone()))
+        });
+        let Some((device_id, generation, link)) = live else {
+            for waiter in waiters {
+                let _ = waiter.send(Err(HubError::NotConnected));
+            }
+            return;
+        };
+        let request_control = !self.control.granted;
+        self.control.busy = true;
+        self.spawn_task(|tx| async move {
+            let result = control::apply(link.as_ref(), request_control, target).await;
+            if let Some(tx) = tx.upgrade() {
+                let _ = tx.send(Msg::ControlDone { device_id, generation, target, waiters, result }).await;
+            }
+        });
+    }
+
+    fn control_done(
+        &mut self,
+        device_id: &str,
+        generation: u64,
+        target: Target,
+        waiters: Vec<Reply>,
+        result: Result<(), HubError>,
+    ) {
+        self.control.busy = false;
+        let live = self.control.device.as_deref() == Some(device_id) && self.live_conn(device_id, generation).is_some();
+        let result = if live { result } else { Err(HubError::NotConnected) };
+        match &result {
+            Ok(()) => {
+                self.control.applied = Some(target);
+                if !std::mem::replace(&mut self.control.granted, true) {
+                    self.emit(HubEvent::ControlGranted { device_id: device_id.to_owned() });
+                }
+            }
+            Err(error) if live => {
+                // The trainer said no: what it last confirmed is still what it is doing.
+                self.control.desired = self.control.applied;
+                if *error == HubError::ControlDenied {
+                    self.control.granted = false;
+                }
+            }
+            Err(_) => {}
+        }
+        self.publish();
+        for waiter in waiters {
+            let _ = waiter.send(result.clone());
+        }
+        if let Some((target, waiters)) = self.control.pending.take() {
+            self.start_control(target, waiters);
+        } else if !live {
+            // The link changed under the exchange; the new link may need the target again.
+            self.resend_target(device_id);
+        }
+    }
+
+    /// After a reconnect the trainer has forgotten everything: give it the last target again.
+    fn resend_target(&mut self, device_id: &str) {
+        if self.control.device.as_deref() != Some(device_id) || self.control.busy || self.control.granted {
+            return;
+        }
+        if let Some(target) = self.control.desired {
+            self.start_control(target, Vec::new());
+        }
+    }
+
+    fn watch_status(&mut self, device_id: &str, notification: &Notification) {
+        if notification.characteristic != uuids::FTMS_STATUS || self.control.device.as_deref() != Some(device_id) {
+            return;
+        }
+        if let Ok(MachineStatus::ControlPermissionLost | MachineStatus::Reset) =
+            MachineStatus::parse(&notification.value)
+        {
+            self.control.granted = false;
+            self.publish();
+        }
     }
 
     fn remember(&mut self, device_id: &str) {
@@ -420,6 +621,9 @@ impl Actor {
                 entry.close(HubError::NotConnected);
             }
             self.devices.retain(|entry| entry.info.kind != DeviceKind::Simulated);
+            if self.control.device.as_deref().is_some_and(|id| id.starts_with(SIM_PREFIX)) {
+                self.control.reset();
+            }
         }
     }
 
@@ -523,9 +727,25 @@ impl Actor {
     }
 
     fn control_state(&self) -> ControlState {
+        let device_id = self.source(Metric::Control).map(|entry| entry.info.id.clone());
+        let granted = self.control.granted && device_id.is_some() && device_id == self.control.device;
+        let applied = if granted { self.control.applied } else { None };
         ControlState {
-            device_id: self.source(Metric::Control).map(|entry| entry.info.id.clone()),
-            ..ControlState::default()
+            device_id,
+            granted,
+            mode: match applied {
+                None => ControlMode::None,
+                Some(Target::Erg { .. }) => ControlMode::Erg,
+                Some(Target::Simulation(_)) => ControlMode::Simulation,
+            },
+            erg_watts: match applied {
+                Some(Target::Erg { watts }) => Some(f64::from(watts)),
+                _ => None,
+            },
+            simulation: match applied {
+                Some(Target::Simulation(params)) => Some(params),
+                _ => None,
+            },
         }
     }
 

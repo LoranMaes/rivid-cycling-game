@@ -22,6 +22,8 @@ pub(super) struct Entry {
     pub(super) generation: u64,
     pub(super) conn: Option<Conn>,
     pub(super) attempt_in_flight: bool,
+    /// While reconnecting: how many attempts have failed so far. `None` otherwise.
+    pub(super) retry: Option<u32>,
     /// Connect requests waiting for the attempt in flight.
     pub(super) waiters: Vec<Reply>,
     /// True for an entry created by a connect request for a device no scan has reported.
@@ -44,6 +46,7 @@ impl Entry {
             generation: 0,
             conn: None,
             attempt_in_flight: false,
+            retry: None,
             waiters: Vec::new(),
             placeholder: false,
         }
@@ -65,6 +68,7 @@ impl Entry {
     pub(super) fn close(&mut self, reason: HubError) {
         self.generation += 1;
         self.attempt_in_flight = false;
+        self.retry = None;
         self.status = DeviceStatus::Discovered;
         if let Some(conn) = self.conn.take() {
             tokio::spawn(async move { conn.link.disconnect().await });
