@@ -2,7 +2,7 @@
 //
 // The island's roads meet at junctions. Coming up to one, the rider is asked whether to turn off;
 // saying nothing means staying on the road. A road that leaves another is ridden to its end and
-// back, and at the bottom the rider is put back on the road it left.
+// back, and at the bottom the rider rolls back onto the road it left, without stopping.
 
 import type { Ride } from "./rideLoop";
 import type { Route } from "./route";
@@ -57,6 +57,24 @@ export function locateJunction(from: Route, to: Route, hintM: number, searchM = 
   return from.closed ? ((best % from.length) + from.length) % from.length : Math.min(Math.max(best, 0), from.length);
 }
 
+/**
+ * A road that left another, as the eye follows it coming back down: before its start it carries on
+ * along the road it left, the way the rider is heading. Along its own length it is the road itself.
+ *
+ * For the view only. A road by itself gives its end for anything beyond it, so a rider nearing
+ * the bottom would be looking at a point that comes ever closer, and at last at the tarmac under
+ * the front wheel.
+ *
+ * @param atM how far along `left` the road begins
+ */
+export function withRoadBeyondStart(road: Route, left: Route, atM: number): Route {
+  return {
+    length: road.length,
+    closed: false,
+    at: (distanceM) => (distanceM < 0 ? left.at(atM + distanceM) : road.at(distanceM)),
+  };
+}
+
 export function createNavigator(
   routes: Readonly<Record<string, Route>>,
   junctions: readonly Junction[],
@@ -67,7 +85,21 @@ export function createNavigator(
   let prompt: JunctionPrompt | null = null;
   /** Metres to the junction ahead at the last frame, to notice the moment it is passed. */
   let lastAheadM: number | null = null;
-  let lastDirection = ride.state.direction;
+
+  /** The junction at which the road being ridden left another, if it did. */
+  const leftAt = (): Junction | undefined => junctions.find((junction) => junction.to === routeId && routes[junction.from]);
+
+  /**
+   * Tells the ride what the bottom of the road being ridden leads onto: the road it left, at the
+   * junction, the way that road is ridden. The ride then carries the rider over in mid-step, at
+   * speed. Done by the ride and not here, after the fact, because by then the ride would have
+   * treated the bottom as an end and stopped the rider to turn round.
+   */
+  function joinBottom(): void {
+    const junction = leftAt();
+    const parent = junction && routes[junction.from];
+    ride.continueAtStart(junction && parent ? { route: parent, distanceM: junction.atM, direction: 1 } : null);
+  }
 
   /** The junction ahead on the road being ridden, and how far it is. */
   function ahead(): { junction: Junction; aheadM: number } | null {
@@ -92,6 +124,7 @@ export function createNavigator(
         : null;
   }
 
+  joinBottom();
   look();
 
   return {
@@ -106,16 +139,13 @@ export function createNavigator(
     },
     update() {
       const route = routes[routeId];
-      const turnedAtAnEnd = lastDirection === -1 && ride.state.direction === 1;
-      lastDirection = ride.state.direction;
 
-      // Back at the bottom of a road that left another: carry on along the road it left.
-      const leftFrom = junctions.find((junction) => junction.to === routeId);
-      const parent = leftFrom && routes[leftFrom.from];
-      if (turnedAtAnEnd && leftFrom && parent) {
+      // Off the bottom of a road that left another: the ride has rolled the rider onto the road it left.
+      const leftFrom = leftAt();
+      if (leftFrom && ride.route !== route && ride.route === routes[leftFrom.from]) {
         routeId = leftFrom.from;
-        ride.switchTo(parent, leftFrom.atM, 1);
         prompt = null;
+        joinBottom();
         look();
         return true;
       }
@@ -134,6 +164,7 @@ export function createNavigator(
           routeId = wasChosen.to;
           ride.switchTo(onto, Math.max(beyondM, 0), 1);
           prompt = null;
+          joinBottom();
           look();
           return true;
         }

@@ -3,10 +3,13 @@ import { Logo } from "../brand/Logo";
 import { type CameraPose, cameraPose, carryOver, easeFrom, type PoseCarry, SETTLE_S } from "../ride/camera";
 import type { Profile } from "../profile/profile";
 import { createGradeSender } from "../ride/gradeSender";
-import { createNavigator, type Junction, locateJunction } from "../ride/junction";
-import { elevationProfile, routeOutline, summariseRoute } from "../ride/profile";
+import { createNavigator, type Junction, locateJunction, withRoadBeyondStart } from "../ride/junction";
+import { elevationProfile, summariseRoute } from "../ride/profile";
 import { createRideStats } from "../ride/stats";
+import { PauseMenu, type PauseMenuProps } from "./PauseMenu";
 import { RideHud, type RideHudProps } from "./RideHud";
+import { ISLAND_MAP_URL, type MapWorld } from "./RideMap";
+import { headingOf, type MapPosition, roadOutline } from "./rideMapView";
 import { DEFAULT_RIDE_PARAMS } from "../ride/physics";
 import { createRecorder, type RideSample, type RideSummary } from "../ride/recorder";
 import { createResolutionGovernor } from "../ride/resolution";
@@ -20,9 +23,11 @@ import { createWorldView, type WorldView } from "../world/scene";
 import { islandSun } from "../world/sun";
 import "../world/viewer"; // for the window.worldReady declaration
 
-/** A ride shorter than this is not worth a summary. */
-const MIN_RIDE_S = 5;
+/** A ride shorter than this is not worth a summary, and is not offered for saving. */
+export const MIN_RIDE_S = 5;
 const HUD_INTERVAL_MS = 120;
+/** The map draws a road from a point every so many metres: fine enough for a hairpin, few enough to draw every frame. */
+const MAP_ROAD_STEP_M = 4;
 
 /** A finished ride: every second of it, and its totals. */
 export interface RideResult {
@@ -34,6 +39,51 @@ export interface RideResult {
   routeNames: string[];
   /** The island's extent in the world, for drawing the ride on its map. */
   island: { minX: number; minZ: number; sizeX: number; sizeZ: number };
+}
+
+/** A change of direction sharper than this, on to another road, is a turn of the head and not a glide across. */
+const HEAD_TURN_RAD = Math.PI / 3;
+
+/**
+ * The view a moment after changing roads.
+ *
+ * For a turning that forks away it is the camera's own easing: what the view had been is faded
+ * out of the new road's view. Where the new road goes back the way the rider came (off the bottom
+ * of the climb, onto the loop) that will not do: the point looked at would be carried in a straight
+ * line from in front of the rider to behind, through the rider, and for a moment the view would be
+ * the road surface seen from above. There the head is turned instead: the same easing, applied to
+ * the bearing of the gaze.
+ *
+ * @param pose the new road's own view, now
+ * @param before the view just before the change
+ * @param carry `carryOver(before, the new road's view at the change)`
+ * @param sinceS seconds since the change
+ */
+export function settleView(pose: CameraPose, before: CameraPose, carry: PoseCarry, sinceS: number): CameraPose {
+  const eased = easeFrom(pose, carry, sinceS);
+  const gaze = (view: CameraPose): { bearing: number; reach: number; drop: number } => {
+    const east = view.lookAt[0] - view.position[0];
+    const south = view.lookAt[2] - view.position[2];
+    return { bearing: Math.atan2(east, -south), reach: Math.hypot(east, south), drop: view.lookAt[1] - view.position[1] };
+  };
+  const from = gaze(before);
+  const to = gaze(pose);
+  const turn = Math.atan2(Math.sin(from.bearing - to.bearing), Math.cos(from.bearing - to.bearing));
+  if (Math.abs(turn) <= HEAD_TURN_RAD) return eased;
+  // How much of the old view is left: the camera's own curve, with no speed at either end.
+  const t = Math.min(Math.max(sinceS / SETTLE_S, 0), 1);
+  const left = 1 - t * t * t * (t * (t * 6 - 15) + 10);
+  const bearing = to.bearing + turn * left;
+  const reach = to.reach + (from.reach - to.reach) * left;
+  return {
+    position: eased.position,
+    lookAt: [
+      eased.position[0] + Math.sin(bearing) * reach,
+      eased.position[1] + to.drop + (from.drop - to.drop) * left,
+      eased.position[2] - Math.cos(bearing) * reach,
+    ],
+    rollRad: eased.rollRad,
+  };
 }
 
 export interface RideViewProps {
@@ -49,13 +99,21 @@ export interface RideViewProps {
   startAtM?: number;
 }
 
-/** The world, ridden from the trainer's power. Escape leaves. */
+/**
+ * The world, ridden from the trainer's power.
+ *
+ * Escape pauses: the ride is held where it is and the pause menu opens over it, with the ride so
+ * far and the ways on (carry on, save and finish, discard). While the world is still loading
+ * there is no ride to pause, and Escape simply leaves.
+ */
 export function RideView({ link, onExit, profile, settings, routeId = null, startAtM = 0 }: RideViewProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [message, setMessage] = useState<string | null>(null);
   /** Share of the world loaded, 0 to 1; `null` once the ride is running. */
   const [loaded, setLoaded] = useState<number | null>(0);
   const [hud, setHud] = useState<RideHudProps | null>(null);
+  /** The pause menu and what it shows, while the rider has the ride held; `null` while riding. */
+  const [menu, setMenu] = useState<PauseMenuProps | null>(null);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -65,10 +123,11 @@ export function RideView({ link, onExit, profile, settings, routeId = null, star
     let view: WorldView | null = null;
     const cleanups: (() => void)[] = [];
 
-    // Until the world is loaded there is no ride to hand back.
-    let leave = (): void => onExit();
+    // Until the world is loaded there is no ride to pause or to hand back: Escape leaves.
+    let onEscape = (): void => onExit();
     const onKey = (event: KeyboardEvent): void => {
-      if (event.code === "Escape") leave();
+      // A key held down must not open the menu and close it again; an Escape the menu has taken is the menu's.
+      if (event.code === "Escape" && !event.repeat && !event.defaultPrevented) onEscape();
     };
     window.addEventListener("keydown", onKey);
     cleanups.push(() => window.removeEventListener("keydown", onKey));
@@ -109,6 +168,14 @@ export function RideView({ link, onExit, profile, settings, routeId = null, star
           ? [{ from: info.startsAt.route, atM: locateJunction(from, to, info.startsAt.distanceM), to: info.id }]
           : [];
       });
+      // The roads as the eye follows them: a road that left another carries on, below its start,
+      // along the road it left, so a rider coming down it looks on up the road and not at its end.
+      const seen: Record<string, Route> = { ...routes };
+      for (const junction of junctions) {
+        const road = routes[junction.to];
+        const left = routes[junction.from];
+        if (road && left) seen[junction.to] = withRoadBeyondStart(road, left, junction.atM);
+      }
       const firstRoute = routes[chosen.info.id];
       if (!firstRoute) return;
       const ride = createRide(firstRoute, { ...DEFAULT_RIDE_PARAMS, massKg: profile.riderKg + profile.bikeKg }, startAtM);
@@ -117,15 +184,59 @@ export function RideView({ link, onExit, profile, settings, routeId = null, star
       const recorder = createRecorder(new Date());
       const track: number[] = [];
       const routeNames: string[] = [facts[chosen.info.id]?.name ?? chosen.info.name];
-      leave = () =>
-        onExit(
-          ride.state.elapsedS >= MIN_RIDE_S
-            ? { samples: recorder.samples.slice(), summary: recorder.summary(), track, routeNames, island: data.info.island }
-            : undefined,
-        );
       const stats = createRideStats();
       let elevation = elevationProfile(ride.route, 160);
-      let outline = routeOutline(ride.route, 200);
+
+      // The island for the map: its picture, every road, and where one leaves another.
+      const mapWorld: MapWorld = {
+        island: data.info.island,
+        imageUrl: ISLAND_MAP_URL,
+        roads: data.routes.map(({ info, centreline }) => ({
+          id: info.id,
+          closed: info.closed,
+          points: roadOutline(centreline, Math.max(Math.round(MAP_ROAD_STEP_M / info.spacingM), 1)),
+        })),
+        junctions: junctions.flatMap((junction) => {
+          const at = routes[junction.from]?.at(junction.atM);
+          return at ? [{ x: at.x, z: at.z }] : [];
+        }),
+      };
+      // Where the rider is, written every frame. The map reads it every frame it draws, so it
+      // moves with the world and not at the slower pace of the rest of the display.
+      const livePosition: MapPosition = { x: 0, z: 0, headingRad: 0 };
+      const live = (): MapPosition => livePosition;
+
+      // The rider's own pause. The ride is held (rideLoop's `hold`): no time, no distance and no
+      // recording, whatever the pedals do, so nothing can be added to a ride from inside the menu.
+      // The frame loop carries on: the world is still drawn, and the trainer is kept on the
+      // gradient the rider stopped on.
+      const resume = (): void => {
+        ride.hold(false);
+        setMenu(null);
+      };
+      onEscape = () => {
+        // With the menu open, Escape is the menu's: it carries on, or backs out of a question.
+        if (ride.held) return;
+        ride.hold(true);
+        const canSave = ride.state.elapsedS >= MIN_RIDE_S;
+        const finished = (): RideResult => ({
+          samples: recorder.samples.slice(),
+          summary: recorder.summary(),
+          track,
+          routeNames,
+          island: data.info.island,
+        });
+        setMenu({
+          summary: recorder.summary(),
+          routeNames: routeNames.slice(),
+          samples: recorder.samples.slice(),
+          canSave,
+          map: { world: mapWorld, position: { ...livePosition }, routeId: navigator.routeId, track: track.slice() },
+          onResume: resume,
+          onFinish: () => onExit(canSave ? finished() : undefined),
+          onDiscard: () => onExit(),
+        });
+      };
 
       // Full resolution while the machine keeps up; less, in steps, if frames fall below 45 a second.
       // The governor works as a share of full resolution, so a window moved to another display keeps its share.
@@ -159,7 +270,7 @@ export function RideView({ link, onExit, profile, settings, routeId = null, star
 
       // Changing roads, the view swings across from where it was instead of snapping.
       let shown: CameraPose | null = null;
-      let carried: { carry: PoseCarry; atMs: number } | null = null;
+      let carried: { carry: PoseCarry; before: CameraPose; atMs: number } | null = null;
 
       let last = performance.now();
       let hudAt = 0;
@@ -173,42 +284,48 @@ export function RideView({ link, onExit, profile, settings, routeId = null, star
         if (resolution.frame(dt * 1000)) resize();
 
         const telemetry = link.telemetry.value;
+        // Held, the ride does not move (`advance` does nothing) and nothing is counted or recorded.
+        const held = ride.held;
         ride.advance(dt, telemetry?.powerW ?? null);
-        const changedRoads = navigator.update();
+        const changedRoads = !held && navigator.update();
         if (changedRoads) {
-          // Onto another road: its profile and its shape on the map.
+          // Onto another road: its profile.
           elevation = elevationProfile(ride.route, 160);
-          outline = routeOutline(ride.route, 200);
           routeNames.push(facts[navigator.routeId]?.name ?? navigator.routeId);
         }
         const route = ride.route;
         const here = route.at(ride.state.distanceM);
-        stats.update(ride.state.elapsedS, ride.state.riddenM, here.y, {
-          powerW: telemetry?.powerW ?? null,
-          heartRateBpm: telemetry?.heartRateBpm ?? null,
-        });
-        const recorded = recorder.samples.length;
-        recorder.add(
-          ride.state.elapsedS,
-          ride.state.riddenM,
-          ride.state.speedMps,
-          here.y,
-          {
+        livePosition.x = here.x;
+        livePosition.z = here.z;
+        livePosition.headingRad = headingOf(here.tx, here.tz, ride.state.direction);
+        if (!held) {
+          stats.update(ride.state.elapsedS, ride.state.riddenM, here.y, {
             powerW: telemetry?.powerW ?? null,
-            cadenceRpm: telemetry?.cadenceRpm ?? null,
             heartRateBpm: telemetry?.heartRateBpm ?? null,
-          },
-          toEarth(here.x, here.z),
-        );
-        if (recorder.samples.length > recorded) track.push(here.x, here.z);
+          });
+          const recorded = recorder.samples.length;
+          recorder.add(
+            ride.state.elapsedS,
+            ride.state.riddenM,
+            ride.state.speedMps,
+            here.y,
+            {
+              powerW: telemetry?.powerW ?? null,
+              cadenceRpm: telemetry?.cadenceRpm ?? null,
+              heartRateBpm: telemetry?.heartRateBpm ?? null,
+            },
+            toEarth(here.x, here.z),
+          );
+          if (recorder.samples.length > recorded) track.push(here.x, here.z);
+        }
 
         // The sun stands where the rider's clock says, and moves as the ride goes on.
         world.setSun(islandSun(new Date(), settings.timeOfDay));
-        let pose = cameraPose(route, ride.state);
-        if (changedRoads && shown) carried = { carry: carryOver(shown, pose), atMs: now };
+        let pose = cameraPose(seen[navigator.routeId] ?? route, ride.state);
+        if (changedRoads && shown) carried = { carry: carryOver(shown, pose), before: shown, atMs: now };
         if (carried) {
           const sinceS = (now - carried.atMs) / 1000;
-          pose = easeFrom(pose, carried.carry, sinceS);
+          pose = settleView(pose, carried.before, carried.carry, sinceS);
           if (sinceS >= SETTLE_S) carried = null;
         }
         shown = pose;
@@ -220,6 +337,7 @@ export function RideView({ link, onExit, profile, settings, routeId = null, star
         frames += 1;
         if (frames === 3) window.worldReady = true; // lets the screenshot script know the ride is drawn
 
+        // Held or not: while the menu is open the gradient stays what it was where the rider stopped.
         sendGrade(ride.state.gradePct);
 
         if (now - hudAt > HUD_INTERVAL_MS) {
@@ -244,7 +362,10 @@ export function RideView({ link, onExit, profile, settings, routeId = null, star
             riderKg: profile.riderKg,
             stats: stats.snapshot(),
             profile: elevation,
-            outline,
+            map: mapWorld,
+            routeId: navigator.routeId,
+            position: { ...livePosition },
+            live,
             frameMs,
             showFrameRate: settings.showFrameRate,
           });
@@ -260,6 +381,8 @@ export function RideView({ link, onExit, profile, settings, routeId = null, star
       cancelAnimationFrame(frameRequest);
       for (const cleanup of cleanups) cleanup();
       view?.dispose();
+      // The menu belongs to the ride that opened it: it must not outlive that ride and act on another.
+      setMenu(null);
     };
   }, [link, onExit, startAtM, profile, routeId, settings]);
 
@@ -283,7 +406,8 @@ export function RideView({ link, onExit, profile, settings, routeId = null, star
           )}
         </div>
       )}
-      {hud && loaded === null && !message && <RideHud {...hud} />}
+      {hud && loaded === null && !message && <RideHud {...hud} menuOpen={menu !== null} />}
+      {menu && loaded === null && !message && <PauseMenu {...menu} />}
     </div>
   );
 }

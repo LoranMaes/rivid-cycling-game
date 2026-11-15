@@ -1,5 +1,5 @@
 // Records a demo of the whole thing as a video: starting up, choosing a route, connecting devices,
-// riding, turning off at the junction, and the end of the ride.
+// riding, the map's two views, turning off at the junction, the pause menu, and the end of the ride.
 //
 //   pnpm --filter client demo
 //
@@ -13,7 +13,8 @@ import { join, resolve } from "node:path";
 import { launch, sleep } from "./chrome.mjs";
 
 const BASE = process.env.WORLD_URL ?? "http://localhost:5173/";
-const OUT = resolve(import.meta.dirname, "../../docs/demo");
+// DEMO_OUT sends the video somewhere else, for a trial run that leaves the documents alone.
+const OUT = process.env.DEMO_OUT ?? resolve(import.meta.dirname, "../../docs/demo");
 /** How long the last screen, the end of the ride, stays up. */
 const END_HOLD_S = 7;
 const WIDTH = 1512;
@@ -99,7 +100,12 @@ try {
   // 5. Riding the loop from its start.
   await click(button("Start riding"));
   await chrome.until("window.worldReady === true");
-  await sleep(16_000);
+  await sleep(8000);
+  // The map: out to the whole route with M, and back to the road ahead.
+  await chrome.run(key("KeyM"));
+  await sleep(4000);
+  await chrome.run(key("KeyM"));
+  await sleep(4000);
 
   // 6. Further round: the junction. The rider chooses the climb.
   await record(false);
@@ -113,8 +119,13 @@ try {
   await chrome.until(`document.querySelector('[data-testid="hud-route"]')?.textContent === "Volcano climb"`, 90_000);
   await sleep(9000);
 
-  // 7. The end of the ride.
+  // 7. Escape pauses the ride: what it has come to so far, and the ways on.
   await chrome.run(key("Escape"));
+  await chrome.until(`!!document.querySelector('[role="dialog"]')`, 5000);
+  await sleep(3500);
+
+  // 8. Saving and finishing: the end of the ride.
+  await click(button("Save and finish"));
   await chrome.until(`!!document.querySelector(".share-picture")`, 20_000);
   await sleep(800);
   await record(false);

@@ -1,8 +1,10 @@
 import { useEffect, useState } from "preact/hooks";
 import { BRAND } from "../brand/brand";
 import { encodeFit, fitFileName } from "../ride/fit";
+import type { RideSummary } from "../ride/recorder";
 import { rideStory } from "../ride/story";
 import { formatDuration } from "./RideHud";
+import { ISLAND_MAP_URL } from "./RideMap";
 import type { RideResult } from "./RideView";
 import { shareCardPng } from "./shareCard";
 
@@ -14,6 +16,23 @@ export interface RideSummaryScreenProps {
 }
 
 const show = (value: number | null, digits = 0): string => (value === null ? "–" : value.toFixed(digits));
+
+/**
+ * What a ride comes to, as shown at its end and, part of the way, in the pause menu: a name for
+ * each figure, what it is called, and the figure with its unit.
+ */
+export function rideFacts(summary: RideSummary): [id: string, label: string, value: string][] {
+  return [
+    ["time", "Time", formatDuration(summary.elapsedS)],
+    ["distance", "Distance", `${(summary.distanceM / 1000).toFixed(2)} km`],
+    ["climbed", "Climbed", `${summary.climbedM.toFixed(0)} m`],
+    ["speed", "Average speed", `${(summary.averageSpeedMps * 3.6).toFixed(1)} km/h`],
+    ["power", "Average power", `${show(summary.averagePowerW)} W`],
+    ["max-power", "Maximum power", `${show(summary.maxPowerW)} W`],
+    ["heart-rate", "Average heart rate", `${show(summary.averageHeartRateBpm)} bpm`],
+    ["max-heart-rate", "Maximum heart rate", `${show(summary.maxHeartRateBpm)} bpm`],
+  ];
+}
 
 /** What the ride came to, the file to take it to Garmin Connect or Strava, and what to post with it. */
 export function RideSummaryScreen({ result, saveFile, onDone }: RideSummaryScreenProps) {
@@ -40,7 +59,7 @@ export function RideSummaryScreen({ result, saveFile, onDone }: RideSummaryScree
         track: result.track,
         island: result.island,
       },
-      "/world/map.jpg",
+      ISLAND_MAP_URL,
     ).then((bytes) => {
       if (!current || !bytes) return;
       url = URL.createObjectURL(new Blob([bytes as BlobPart], { type: "image/png" }));
@@ -63,16 +82,7 @@ export function RideSummaryScreen({ result, saveFile, onDone }: RideSummaryScree
     );
   };
 
-  const facts: [id: string, label: string, value: string][] = [
-    ["time", "Time", formatDuration(summary.elapsedS)],
-    ["distance", "Distance", `${(summary.distanceM / 1000).toFixed(2)} km`],
-    ["climbed", "Climbed", `${summary.climbedM.toFixed(0)} m`],
-    ["speed", "Average speed", `${(summary.averageSpeedMps * 3.6).toFixed(1)} km/h`],
-    ["power", "Average power", `${show(summary.averagePowerW)} W`],
-    ["max-power", "Maximum power", `${show(summary.maxPowerW)} W`],
-    ["heart-rate", "Average heart rate", `${show(summary.averageHeartRateBpm)} bpm`],
-    ["max-heart-rate", "Maximum heart rate", `${show(summary.maxHeartRateBpm)} bpm`],
-  ];
+  const facts = rideFacts(summary);
 
   return (
     <main class="sheet">

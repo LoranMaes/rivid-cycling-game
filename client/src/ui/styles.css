@@ -17,6 +17,10 @@
   --glass: #86bdb4;     /* sea green: connected, descending */
   --line: rgba(242, 236, 223, 0.14);
   --wide: "wdth" 125;
+  /* Glass, for the panels that lie over the world: its tint, what it does to what shows through, and what it is when nothing may. */
+  --pane-tint: rgba(14, 31, 43, 0.44);
+  --pane-backdrop: blur(26px) saturate(1.75) brightness(0.6);
+  --pane-solid: #14293a;
   font-family: "Archivo Variable", system-ui, -apple-system, "Segoe UI", sans-serif;
   font-size: 16px;
   line-height: 1.45;
@@ -267,95 +271,256 @@ button.choice[aria-checked="true"] { border-color: var(--sulphur); background: r
 
 /*
   The heads-up display. Everything is sized in --u, a hundredth of the window's height, so it
-  grows with the screen and stays readable from the saddle.
+  grows with the screen and stays readable from the saddle. The pause menu shares the unit.
 */
-.hud {
+.ride {
   --u: clamp(7px, 1.04vh, 15px);
+  /* Small print over glass has the world behind it, so it is a shade stronger here than on a page. */
+  --paper-dim: rgba(242, 236, 223, 0.76);
+}
+.hud {
   position: absolute; inset: 0; pointer-events: none; color: var(--paper);
   display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: start;
-  gap: calc(var(--u) * 2); padding: calc(var(--u) * 2.2);
+  gap: calc(var(--u) * 1.8); padding: calc(var(--u) * 2);
   font-variant-numeric: tabular-nums;
 }
 .hud svg { display: block; }
-.panel {
-  background: rgba(14, 31, 43, 0.8); backdrop-filter: blur(18px) saturate(1.25);
-  border-radius: calc(var(--u) * 1.3); padding: calc(var(--u) * 1.5) calc(var(--u) * 2);
+
+/*
+  Glass: what every panel over the world is made of. The world shows through it, blurred and
+  with its colour deepened, under a tint of the sea at dusk. The light catches the top edge and
+  slides off across the face; the lower edge is in shade, and the whole pane stands a little off
+  the picture.
+
+  It has to stay readable over anything: a white sky at noon, a low sun, the night. So what comes
+  through is dimmed before it is tinted, which holds the brightest sky down to a mid grey-blue
+  while leaving a dark scene dark.
+
+  Nothing with glass on it may sit inside an element that is fading (opacity) or filtered: there
+  the browser gives the glass only that element to look through, and the world disappears from
+  behind it. Fade the glass itself instead.
+*/
+.glass {
+  background:
+    linear-gradient(158deg, rgba(255, 255, 255, 0.17) 0%, rgba(255, 255, 255, 0.05) 26%, rgba(255, 255, 255, 0) 52%),
+    linear-gradient(0deg, rgba(4, 12, 18, 0.14), rgba(4, 12, 18, 0) 45%),
+    var(--pane-tint);
+  -webkit-backdrop-filter: var(--pane-backdrop);
+  backdrop-filter: var(--pane-backdrop);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.5),
+    inset 0 calc(var(--u, 10px) * 0.9) calc(var(--u, 10px) * 1.1) calc(var(--u, 10px) * -0.8) rgba(255, 255, 255, 0.34),
+    inset 1px 0 0 rgba(255, 255, 255, 0.14),
+    inset -1px 0 0 rgba(255, 255, 255, 0.06),
+    inset 0 -1px 0 rgba(4, 12, 18, 0.36),
+    inset 0 calc(var(--u, 10px) * -1.2) calc(var(--u, 10px) * 1.4) calc(var(--u, 10px) * -1) rgba(4, 12, 18, 0.3),
+    0 calc(var(--u, 10px) * 0.7) calc(var(--u, 10px) * 2.6) rgba(4, 12, 18, 0.3),
+    0 1px 2px rgba(4, 12, 18, 0.32);
 }
+/* Where the browser cannot blur what is behind, the tint does the work alone. */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .glass { background: rgba(14, 31, 43, 0.88); }
+}
+/* For those who have asked their system for less transparency: the same panes, solid. */
+@media (prefers-reduced-transparency: reduce) {
+  .glass { background: var(--pane-solid); -webkit-backdrop-filter: none; backdrop-filter: none; }
+}
+
+.panel { border-radius: calc(var(--u) * 1.7); padding: calc(var(--u) * 1.3) calc(var(--u) * 1.9); }
 .reading { display: flex; align-items: baseline; gap: calc(var(--u) * 0.45); white-space: nowrap; }
-.reading b { font-variation-settings: var(--wide); font-weight: 760; letter-spacing: -0.03em; line-height: 0.95; font-size: calc(var(--u) * 4.6); }
+/* A figure's size comes from its place (--size, in units). */
+.reading b {
+  font-variation-settings: var(--wide); font-weight: 760; letter-spacing: -0.03em; line-height: 0.95;
+  font-size: calc(var(--u) * var(--size, 4.4));
+  text-shadow: 0 1px 2px rgba(4, 12, 18, 0.28);
+}
+/*
+  A figure grown longer than its place was made for (the time after an hour, a climb of a thousand
+  metres) is set in a narrower cut of the same face, at the same height. So it still fits, it
+  stands on the same line as its neighbours, and nothing moves.
+*/
+.reading.tight b { font-variation-settings: "wdth" 94; letter-spacing: -0.035em; }
 .reading span { font-size: calc(var(--u) * 1.7); font-weight: 550; color: var(--paper-dim); }
 
-/* Every panel has a fixed width and every reading a fixed place, so nothing shifts when a number gains a digit. */
-.hud-effort { display: grid; gap: calc(var(--u) * 1.1); width: calc(var(--u) * 47); }
-.reading.power b { font-size: calc(var(--u) * 11.5); color: var(--sulphur); letter-spacing: -0.045em; }
-.reading.power span { font-size: calc(var(--u) * 3); color: var(--sulphur); opacity: 0.85; }
-.hud-effort-row { display: grid; grid-template-columns: 1fr 1fr 1.2fr; gap: calc(var(--u) * 1.6); padding-top: calc(var(--u) * 1); border-top: 1px solid var(--line); }
-.reading.heart-rate b { color: var(--picon); }
+/*
+  Every panel has a fixed width and every reading a place of fixed width, so nothing shifts when a
+  number gains a digit. The places are measured for the longest each figure gets: 130 rpm, 188 bpm,
+  88.8 km/h, 99.99 km, and the closer-set forms of what can grow beyond that.
+*/
+.hud-effort { display: grid; gap: calc(var(--u) * 0.9); width: calc(var(--u) * 45.5); }
+.reading.power { --size: 10.4; }
+.reading.power b { color: var(--sulphur); letter-spacing: -0.045em; }
+.reading.power span { font-size: calc(var(--u) * 2.8); color: var(--sulphur); opacity: 0.88; }
+.hud-effort-row {
+  display: grid; grid-template-columns: calc(var(--u) * 12.8) calc(var(--u) * 13.2) minmax(0, 1fr); gap: calc(var(--u) * 1.2);
+  padding-top: calc(var(--u) * 0.9); border-top: 1px solid rgba(242, 236, 223, 0.2); --size: 4.2;
+}
+.reading.heart-rate b { color: #ec7458; }
 .hud-average { font-size: calc(var(--u) * 1.7); color: var(--paper-dim); }
 .hud-average b { color: var(--paper); font-weight: 650; margin-right: 0.2em; }
 
-.hud-centre { justify-self: center; width: min(100%, calc(var(--u) * 78)); display: grid; gap: calc(var(--u) * 1.1); }
-.hud-bar { display: grid; grid-template-columns: 1.2fr 1.2fr 0.75fr 0.95fr; gap: calc(var(--u) * 2); padding-block: calc(var(--u) * 1.1); }
+.hud-centre { justify-self: center; width: min(100%, calc(var(--u) * 76)); display: grid; gap: calc(var(--u) * 1); }
+.hud-bar {
+  display: grid; grid-template-columns: minmax(0, 15.7fr) minmax(0, 17.3fr) minmax(0, 13.5fr) minmax(0, 15.9fr); gap: calc(var(--u) * 1.2);
+  padding: calc(var(--u) * 1) calc(var(--u) * 1.6); --size: 4.5;
+}
 .hud-bar .reading:last-child { justify-content: flex-end; }
-/* A new road's profile and map fade in rather than snapping into place. */
-.hud-route, .hud-where .map { animation: fade-in 0.7s ease both; }
-.hud-bar .reading b { font-size: calc(var(--u) * 5.2); }
+/* A new road's profile fades in rather than snapping into place. */
+.hud-route { animation: fade-in 0.7s ease both; }
 .hud-route { padding: 0; overflow: hidden; }
-.profile { width: 100%; height: calc(var(--u) * 9); }
-.profile polygon { opacity: 0.92; }
+.profile { width: 100%; height: calc(var(--u) * 7.4); }
+.profile polygon { opacity: 0.9; }
 .profile-marker { stroke: #fff; stroke-width: 3; vector-effect: non-scaling-stroke; }
-.hud-route-line { display: flex; align-items: baseline; gap: calc(var(--u) * 2); padding: calc(var(--u) * 0.9) calc(var(--u) * 2); font-size: calc(var(--u) * 1.8); color: var(--paper-dim); }
+.hud-route-line { display: flex; align-items: baseline; gap: calc(var(--u) * 2); padding: calc(var(--u) * 0.8) calc(var(--u) * 1.9); font-size: calc(var(--u) * 1.8); color: var(--paper-dim); background: rgba(4, 12, 18, 0.22); }
 .hud-route-line b { color: var(--paper); font-weight: 650; }
 .hud-route-line span:last-child { margin-left: auto; color: var(--paper); }
 
-.hud-where { display: grid; justify-items: center; width: calc(var(--u) * 28); padding: calc(var(--u) * 0.6) calc(var(--u) * 0.6) calc(var(--u) * 1.4); }
-.map { width: calc(var(--u) * 22); height: calc(var(--u) * 22); }
-.map-route { fill: none; stroke: var(--paper); stroke-width: 3; stroke-linejoin: round; stroke-linecap: round; opacity: 0.92; }
-.map-rider { fill: var(--sulphur); stroke: var(--deep); stroke-width: 2; }
-.reading.grade { margin-top: calc(var(--u) * -1.2); }
-.reading.grade b { font-size: calc(var(--u) * 6.4); }
-.reading.grade span { color: inherit; font-size: calc(var(--u) * 2.6); font-weight: 700; }
+/*
+  The map panel: the island's picture to the edges of the pane, and under it the gradient and a
+  word on how much road the map is showing.
+*/
+.hud-where { width: calc(var(--u) * 26); padding: 0; overflow: hidden; }
+.map { position: relative; width: 100%; height: calc(var(--u) * 17.2); overflow: hidden; background: #2f4c5c; }
+.map-canvas { display: block; width: 100%; height: 100%; }
+/* The picture sits in the pane, not on it: lit along the top like the glass, and shaded where it meets the foot. */
+.map::after {
+  content: ""; position: absolute; inset: 0; pointer-events: none;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.4), inset 0 calc(var(--u) * -1.6) calc(var(--u) * 1.6) calc(var(--u) * -1.2) rgba(4, 12, 18, 0.55), inset 0 0 calc(var(--u) * 2.4) rgba(14, 31, 43, 0.3);
+  background: linear-gradient(158deg, rgba(255, 255, 255, 0.13) 0%, rgba(255, 255, 255, 0) 28%);
+}
+button.map-toggle {
+  position: absolute; z-index: 1; top: calc(var(--u) * 0.8); right: calc(var(--u) * 0.8); pointer-events: auto;
+  display: flex; align-items: center; gap: calc(var(--u) * 0.6); padding: calc(var(--u) * 0.6) calc(var(--u) * 0.9);
+  border: 0; border-radius: calc(var(--u) * 0.9); color: var(--paper);
+  background: rgba(14, 31, 43, 0.7); -webkit-backdrop-filter: blur(8px) saturate(1.4); backdrop-filter: blur(8px) saturate(1.4);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.3), 0 1px 3px rgba(4, 12, 18, 0.4);
+}
+button.map-toggle:hover { background: rgba(14, 31, 43, 0.9); }
+button.map-toggle[aria-pressed="true"] { background: var(--sulphur); color: var(--deep); }
+.map-toggle svg { width: calc(var(--u) * 2.1); height: calc(var(--u) * 2.1); }
+.map-toggle kbd { font: inherit; font-size: calc(var(--u) * 1.6); font-weight: 700; line-height: 1; opacity: 0.85; }
+.hud-where-foot {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; gap: calc(var(--u) * 0.6);
+  padding: calc(var(--u) * 0.8) calc(var(--u) * 1.3) calc(var(--u) * 0.7); font-size: calc(var(--u) * 1.65); color: var(--paper-dim); white-space: nowrap;
+}
+.reading.grade { gap: calc(var(--u) * 0.3); --size: 4.2; }
+.reading.grade span { color: inherit; font-size: calc(var(--u) * 2.2); font-weight: 700; }
 
 .hud-paused {
   position: absolute; left: 50%; top: 46%; transform: translate(-50%, -50%); pointer-events: none;
-  padding: calc(var(--u) * 1.4) calc(var(--u) * 3.2); border-radius: calc(var(--u) * 1.2);
-  background: rgba(14, 31, 43, 0.78); backdrop-filter: blur(14px);
+  padding: calc(var(--u) * 1.4) calc(var(--u) * 3.2); border-radius: calc(var(--u) * 1.4);
   font-variation-settings: var(--wide); font-weight: 700; font-size: calc(var(--u) * 3.4); letter-spacing: -0.02em;
+  text-shadow: 0 1px 2px rgba(4, 12, 18, 0.3);
 }
+/*
+  The junction's question. It rises into place and lifts away; the fading is done by each piece
+  of glass itself, never by the group, so the world stays behind the glass throughout.
+*/
 .hud-junction {
   position: absolute; left: 50%; bottom: calc(var(--u) * 9); transform: translateX(-50%); pointer-events: auto;
   display: grid; gap: calc(var(--u) * 1.2); justify-items: center; width: min(92vw, calc(var(--u) * 96));
   animation: junction-in 0.35s cubic-bezier(0.2, 0.8, 0.2, 1);
 }
+.hud-junction-distance, .hud-junction button { animation: fade-in 0.35s ease both; }
 .hud-junction.leaving { animation: junction-out 0.45s ease forwards; pointer-events: none; }
+.hud-junction.leaving .hud-junction-distance, .hud-junction.leaving button { animation: fade-out 0.45s ease forwards; }
 .hud-junction button:disabled { opacity: 1; }
-@keyframes junction-out { to { opacity: 0; transform: translate(-50%, calc(var(--u) * -1.5)); } }
-@keyframes junction-in { from { opacity: 0; transform: translate(-50%, calc(var(--u) * 2)); } }
+@keyframes fade-out { to { opacity: 0; } }
+@keyframes junction-out { to { transform: translate(-50%, calc(var(--u) * -1.5)); } }
+@keyframes junction-in { from { transform: translate(-50%, calc(var(--u) * 2)); } }
 .hud-junction-distance {
-  padding: calc(var(--u) * 0.5) calc(var(--u) * 1.8); border-radius: 999px; background: rgba(14, 31, 43, 0.82);
+  padding: calc(var(--u) * 0.5) calc(var(--u) * 1.8); border-radius: 999px;
   font-size: calc(var(--u) * 2.1); color: var(--paper-dim);
 }
 .hud-junction-distance b { display: inline-block; min-width: 3.4em; text-align: right; color: var(--paper); font-variant-numeric: tabular-nums; }
 .hud-junction-choices { display: grid; grid-template-columns: 1fr 1fr; gap: calc(var(--u) * 1.2); width: 100%; }
 .hud-junction button {
   display: grid; grid-template-columns: auto 1fr; align-items: center; column-gap: calc(var(--u) * 1.6); text-align: left;
-  padding: calc(var(--u) * 1.8) calc(var(--u) * 2.4); border-radius: calc(var(--u) * 1.4); cursor: pointer;
-  background: rgba(14, 31, 43, 0.82); backdrop-filter: blur(14px); border: 2px solid transparent; color: var(--paper);
+  padding: calc(var(--u) * 1.8) calc(var(--u) * 2.4); border-radius: calc(var(--u) * 1.5); cursor: pointer;
+  border: 0; color: var(--paper);
 }
 .hud-junction button:last-child { grid-template-columns: 1fr auto; }
 .hud-junction button:last-child kbd { grid-row: 1 / span 2; grid-column: 2; }
-.hud-junction button b { font-variation-settings: var(--wide); font-weight: 720; font-size: calc(var(--u) * 3.1); letter-spacing: -0.02em; line-height: 1.05; }
+.hud-junction button b { font-variation-settings: var(--wide); font-weight: 720; font-size: calc(var(--u) * 3.1); letter-spacing: -0.02em; line-height: 1.05; text-shadow: 0 1px 2px rgba(4, 12, 18, 0.3); }
 .hud-junction button span { grid-column: 1; font-size: calc(var(--u) * 1.8); color: var(--paper-dim); }
 .hud-junction kbd { font: inherit; font-size: calc(var(--u) * 3.4); font-weight: 700; color: var(--paper-dim); line-height: 1; }
-.hud-junction button[aria-checked="true"] { background: var(--sulphur); color: var(--deep); }
+/* The answer so far is the one loud thing on the screen: sulphur, lit the same way as the glass. */
+.hud-junction button[aria-checked="true"] {
+  color: var(--deep); -webkit-backdrop-filter: none; backdrop-filter: none;
+  background: linear-gradient(158deg, rgba(255, 255, 255, 0.34) 0%, rgba(255, 255, 255, 0) 46%), var(--sulphur);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.6), inset 0 -1px 0 rgba(90, 66, 0, 0.35), 0 calc(var(--u) * 0.7) calc(var(--u) * 2.6) rgba(4, 12, 18, 0.3);
+}
+.hud-junction button[aria-checked="true"] b { text-shadow: none; }
 .hud-junction button[aria-checked="true"] span, .hud-junction button[aria-checked="true"] kbd { color: rgba(14, 31, 43, 0.7); }
-@media (prefers-reduced-motion: reduce) { .hud-junction, .hud-route, .hud-where .map { animation: none; } }
-.hud-trace { position: absolute; left: calc(var(--u) * 2.2); bottom: calc(var(--u) * 2.2); width: min(46vw, calc(var(--u) * 70)); height: calc(var(--u) * 7); }
+@media (prefers-reduced-motion: reduce) {
+  .hud-junction, .hud-junction-distance, .hud-junction button, .hud-route, .pause-scrim, .pause-menu { animation: none; }
+}
+.hud-trace { position: absolute; left: calc(var(--u) * 2); bottom: calc(var(--u) * 2); width: min(46vw, calc(var(--u) * 70)); height: calc(var(--u) * 7); }
 .hud-trace svg { width: 100%; height: 100%; }
 .line-power, .line-heart-rate { fill: none; stroke-width: 2.5; stroke-linejoin: round; stroke-linecap: round; vector-effect: non-scaling-stroke; filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.55)); }
 .line-power { stroke: var(--sulphur); }
 .line-heart-rate { stroke: var(--picon); }
-.hud-hint { position: absolute; right: calc(var(--u) * 2.2); bottom: calc(var(--u) * 1.6); font-size: 11px; color: rgba(242, 236, 223, 0.55); text-shadow: 0 1px 2px rgba(0, 0, 0, 0.7); }
+.hud-hint { position: absolute; right: calc(var(--u) * 2); bottom: calc(var(--u) * 1.5); font-size: 11px; color: rgba(242, 236, 223, 0.6); text-shadow: 0 1px 2px rgba(0, 0, 0, 0.7); }
+
+/*
+  The pause menu, over the ride. The ride behind it is dimmed and put a little out of focus, and
+  the menu is one large pane of the same glass. The dimming and the menu are side by side, not one
+  inside the other, so that the menu's glass still has the world to look through.
+*/
+.pause { position: absolute; inset: 0; z-index: 2; display: grid; place-items: center; padding: calc(var(--u) * 3); color: var(--paper); font-variant-numeric: tabular-nums; }
+.pause-scrim {
+  position: absolute; inset: 0; background: rgba(6, 15, 22, 0.42);
+  -webkit-backdrop-filter: blur(7px) saturate(0.9); backdrop-filter: blur(7px) saturate(0.9);
+  animation: fade-in 0.22s ease both;
+}
+.pause-menu {
+  position: relative; width: min(100%, calc(var(--u) * 108)); max-height: 100%; overflow: auto;
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: calc(var(--u) * 2.6) calc(var(--u) * 3.4);
+  padding: calc(var(--u) * 3.2) calc(var(--u) * 3.6) calc(var(--u) * 3.4); border-radius: calc(var(--u) * 2.4);
+  --pane-tint: rgba(14, 31, 43, 0.62);
+  animation: pause-in 0.26s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+@keyframes pause-in { from { opacity: 0; transform: translateY(calc(var(--u) * 1.4)) scale(0.985); } }
+.pause-head { display: grid; gap: calc(var(--u) * 0.8); }
+.pause-head h2 { font-variation-settings: var(--wide); font-weight: 800; font-size: calc(var(--u) * 6.6); letter-spacing: -0.035em; line-height: 0.95; text-shadow: 0 1px 2px rgba(4, 12, 18, 0.3); }
+.pause-roads { font-size: calc(var(--u) * 2.2); color: var(--paper-dim); }
+.pause-map { grid-column: 2; grid-row: 1 / span 2; width: calc(var(--u) * 27); overflow: hidden; border-radius: calc(var(--u) * 1.5); box-shadow: 0 calc(var(--u) * 0.5) calc(var(--u) * 2) rgba(4, 12, 18, 0.35); }
+.pause-map .map { height: calc(var(--u) * 24); }
+.pause-facts { grid-column: 1; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: calc(var(--u) * 2.2) calc(var(--u) * 2); }
+.pause-facts div { display: grid; }
+.pause-facts dd { white-space: nowrap; line-height: 1.05; }
+.pause-facts dd b { font-variation-settings: var(--wide); font-weight: 720; font-size: calc(var(--u) * 3.4); letter-spacing: -0.025em; }
+.pause-facts dd span { font-size: calc(var(--u) * 1.8); font-weight: 550; color: var(--paper-dim); }
+.pause-facts dt { font-size: calc(var(--u) * 1.65); color: var(--paper-dim); }
+.pause-height { grid-column: 1 / -1; width: 100%; height: calc(var(--u) * 6.4); border-radius: calc(var(--u) * 0.8); background: rgba(4, 12, 18, 0.2); }
+.pause-height polygon { fill: rgba(242, 236, 223, 0.15); }
+.pause-height polyline { fill: none; stroke: var(--sulphur); stroke-width: 2.5; vector-effect: non-scaling-stroke; stroke-linejoin: round; stroke-linecap: round; }
+.pause-actions { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: calc(var(--u) * 1.4); }
+.pause-question { flex-basis: 100%; font-size: calc(var(--u) * 2.2); }
+.pause-note { font-size: calc(var(--u) * 1.9); color: var(--paper-dim); }
+button.pause-choice {
+  font-size: calc(var(--u) * 2.3); font-weight: 650; padding: calc(var(--u) * 1.5) calc(var(--u) * 2.8); border-radius: calc(var(--u) * 1.2);
+  color: var(--paper); background: rgba(242, 236, 223, 0.1); border: 1px solid rgba(242, 236, 223, 0.26);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16);
+}
+button.pause-choice:hover { background: rgba(242, 236, 223, 0.18); border-color: rgba(242, 236, 223, 0.5); }
+button.pause-choice.main {
+  font-variation-settings: var(--wide); font-weight: 750; letter-spacing: -0.01em; color: var(--deep); border-color: transparent;
+  background: linear-gradient(158deg, rgba(255, 255, 255, 0.34) 0%, rgba(255, 255, 255, 0) 46%), var(--sulphur);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.6), inset 0 -1px 0 rgba(90, 66, 0, 0.35);
+}
+button.pause-choice.main:hover { background: linear-gradient(158deg, rgba(255, 255, 255, 0.34) 0%, rgba(255, 255, 255, 0) 46%), #f3d463; }
+button.pause-choice.danger { color: #1c0a05; background: var(--picon); border-color: transparent; }
+button.pause-choice.danger:hover { background: #ea7a60; }
+/* In a narrow window the map goes: the figures and the choices matter more. */
+@media (max-aspect-ratio: 1 / 1), (max-width: 620px) {
+  .pause-menu { grid-template-columns: minmax(0, 1fr); }
+  .pause-map { display: none; }
+}
+@media (prefers-reduced-transparency: reduce) {
+  .pause-scrim { background: rgba(6, 15, 22, 0.72); -webkit-backdrop-filter: none; backdrop-filter: none; }
+  button.map-toggle { background: var(--pane-solid); -webkit-backdrop-filter: none; backdrop-filter: none; }
+}
 
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; }

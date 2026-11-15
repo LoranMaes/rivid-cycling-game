@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createNavigator, type Junction, locateJunction, PROMPT_AHEAD_M } from "./junction";
+import { createNavigator, type Junction, locateJunction, PROMPT_AHEAD_M, withRoadBeyondStart } from "./junction";
 import { DEFAULT_RIDE_PARAMS } from "./physics";
 import { createRide, type Ride } from "./rideLoop";
 import { createRoute, type Route } from "./route";
@@ -46,6 +46,31 @@ describe("locateJunction", () => {
   it("finds where on one road another begins, from a rough idea of where", () => {
     expect(locateJunction(loop, climb, 280)).toBeCloseTo(JUNCTION_AT, 0);
     expect(locateJunction(loop, climb, 330)).toBeCloseTo(JUNCTION_AT, 0);
+  });
+});
+
+describe("withRoadBeyondStart", () => {
+  const seen = withRoadBeyondStart(climb, loop, JUNCTION_AT);
+
+  it("is the road itself along its own length", () => {
+    expect(seen.length).toBe(climb.length);
+    expect(seen.closed).toBe(false);
+    expect(seen.at(120)).toEqual(climb.at(120));
+    expect(seen.at(0)).toEqual(climb.at(0));
+  });
+
+  it("carries on, before its start, along the road it left: where a rider coming down it is looking", () => {
+    const beyond = seen.at(-14);
+    const onLoop = loop.at(JUNCTION_AT - 14);
+    expect(beyond.x).toBeCloseTo(onLoop.x, 6);
+    expect(beyond.z).toBeCloseTo(onLoop.z, 6);
+    expect(beyond.y).toBeCloseTo(onLoop.y, 6);
+    // Unlike the road alone, which gives its end for anything beyond it.
+    expect(Math.hypot(beyond.x - climb.at(-14).x, beyond.z - climb.at(-14).z)).toBeGreaterThan(10);
+  });
+
+  it("still ends where the road ends at the top", () => {
+    expect(seen.at(climb.length + 50)).toEqual(climb.at(climb.length));
   });
 });
 
@@ -133,18 +158,65 @@ describe("navigator", () => {
     expect(navigator.routeId).toBe("climb");
   });
 
-  it("puts the rider back on the first road at the bottom of the second", () => {
+  it("rolls the rider back onto the first road at the bottom of the second, without a stop", () => {
     const { ride, navigator } = riding("climb", 380);
     rideUntil(ride, navigator, () => ride.state.direction === -1);
     let changed = 0;
+    let speedBefore = 0;
+    let riddenBefore = 0;
     for (let frames = 0; frames < 60 * 600 && navigator.routeId === "climb"; frames++) {
-      ride.advance(1 / 60, 100);
+      speedBefore = ride.state.speedMps;
+      riddenBefore = ride.state.riddenM;
+      // Coasting down: the 5% slope does the work.
+      ride.advance(1 / 60, 0);
       if (navigator.update()) changed += 1;
     }
     expect(changed).toBe(1);
     expect(navigator.routeId).toBe("loop");
     expect(ride.route).toBe(loop);
-    expect(ride.state.distanceM).toBeCloseTo(JUNCTION_AT, 3);
     expect(ride.state.direction).toBe(1);
+    // Onto the loop at the junction, and already past it by what was left of the frame.
+    expect(ride.state.distanceM).toBeGreaterThanOrEqual(JUNCTION_AT);
+    expect(ride.state.distanceM).toBeLessThan(JUNCTION_AT + 0.5);
+    // With the speed of the descent, and every metre counted.
+    expect(speedBefore).toBeGreaterThan(5);
+    expect(ride.state.speedMps).toBeCloseTo(speedBefore, 1);
+    expect(ride.state.riddenM).toBeGreaterThan(riddenBefore);
+    expect(navigator.prompt).toBeNull();
+  });
+
+  it("does not pause a rider who coasts off the bottom of the second road onto the first", () => {
+    const { ride, navigator } = riding("climb", 380);
+    rideUntil(ride, navigator, () => ride.state.direction === -1);
+    rideUntil(ride, navigator, () => navigator.routeId === "loop", 0);
+    for (let frames = 0; frames < 60 * 4; frames++) {
+      ride.advance(1 / 60, 0);
+      navigator.update();
+      expect(ride.state.paused).toBe(false);
+    }
+    expect(ride.state.speedMps).toBeGreaterThan(3);
+  });
+
+  it("still stops and turns the rider at the top of the second road, a true end", () => {
+    const { ride, navigator } = riding("climb", 380);
+    rideUntil(ride, navigator, () => ride.state.direction === -1);
+    expect(navigator.routeId).toBe("climb");
+    expect(ride.state.distanceM).toBeGreaterThan(399.9);
+    expect(ride.state.speedMps).toBeLessThan(0.5);
+  });
+
+  it("rolls back onto the first road after a turning taken on this ride as well", () => {
+    const { ride, navigator } = riding("loop", 150);
+    rideUntil(ride, navigator, () => navigator.prompt !== null);
+    navigator.choose(true);
+    rideUntil(ride, navigator, () => navigator.routeId === "climb");
+    rideUntil(ride, navigator, () => ride.state.direction === -1);
+    let speedBefore = 0;
+    rideUntil(ride, navigator, () => {
+      if (navigator.routeId === "climb") speedBefore = ride.state.speedMps;
+      return navigator.routeId === "loop";
+    }, 0);
+    expect(ride.state.speedMps).toBeCloseTo(speedBefore, 1);
+    expect(speedBefore).toBeGreaterThan(5);
   });
 });

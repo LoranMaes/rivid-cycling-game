@@ -1,0 +1,288 @@
+// The ride screen with the pause menu, driven as the browser drives it: frame by frame.
+//
+// The world itself (the renderer and the files it loads) is replaced by stand-ins, so what is
+// tested here is the ride: what Escape does, what is held while the menu is open, and what each
+// of the menu's choices hands back.
+
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/preact";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { DEFAULT_PROFILE } from "../profile/profile";
+import { DEFAULT_SETTINGS } from "../settings/settings";
+import type { WorldData } from "../world/loadWorld";
+import { type CameraPose, carryOver, easeFrom, SETTLE_S } from "../ride/camera";
+import { type RideResult, RideView, settleView } from "./RideView";
+import { createFakeLink, emptyState, type FakeLink } from "./testing/fakeLink";
+
+const world = vi.hoisted(() => ({
+  /** Resolves the loading of the world; until then the loading screen stays up. */
+  finishLoading: null as ((data: unknown) => void) | null,
+  renders: 0,
+}));
+
+vi.mock("../world/loadWorld", () => ({
+  loadWorld: () =>
+    new Promise((done) => {
+      world.finishLoading = done;
+    }),
+}));
+vi.mock("../world/scene", () => ({
+  createWorldView: () => ({
+    camera: { position: { set() {} }, up: { set() {} }, lookAt() {}, rotateZ() {} },
+    setSun() {},
+    render() {
+      world.renders += 1;
+    },
+    resize() {},
+    dispose() {},
+  }),
+}));
+vi.mock("../world/viewer", () => ({}));
+
+/** Five kilometres due east, rising 2%. */
+function island(): WorldData {
+  const centreline = new Float32Array(5001 * 3);
+  for (let i = 0; i <= 5000; i++) centreline.set([i, 20 + i * 0.02, 0], i * 3);
+  const info = { id: "coast", name: "Coast road", closed: false, centreline: "", pointCount: 5001, spacingM: 1, lengthM: 5000 };
+  return {
+    info: { island: { minX: -1000, minZ: -3000, sizeX: 7000, sizeZ: 6000, peakM: 700 }, routes: [info] },
+    routes: [{ info, centreline }],
+  } as unknown as WorldData;
+}
+
+let link: FakeLink;
+let onExit: ReturnType<typeof vi.fn<(result?: RideResult) => void>>;
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["requestAnimationFrame", "cancelAnimationFrame", "performance", "setTimeout", "clearTimeout", "Date"] });
+  world.finishLoading = null;
+  world.renders = 0;
+  // A trainer that takes the road's gradient, with a rider on it at 200 W.
+  link = createFakeLink({ sources: { ...emptyState.sources, control: "trainer" } });
+  link.pushTelemetry({ powerW: 200, cadenceRpm: 90, heartRateBpm: 140 });
+  onExit = vi.fn<(result?: RideResult) => void>();
+});
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+});
+
+const settle = (): Promise<void> => act(async () => {});
+/** Lets the ride run for a while, a frame at a time. A little over a round figure lands on it whatever the frames' lengths. */
+const pass = (seconds: number): void => void act(() => void vi.advanceTimersByTime(seconds * 1000));
+const escape = (): void => void fireEvent.keyDown(window, { code: "Escape" });
+const text = (id: string): string => screen.getByTestId(id).textContent ?? "";
+const menu = (): HTMLElement | null => screen.queryByRole("dialog", { name: "Paused" });
+
+/** Opens the ride and waits for the world to be there. */
+async function startRiding(): Promise<void> {
+  render(<RideView link={link} onExit={onExit} profile={DEFAULT_PROFILE} settings={DEFAULT_SETTINGS} />);
+  await settle();
+  await act(async () => world.finishLoading?.(island()));
+  await settle();
+}
+
+describe("Escape while the world is loading", () => {
+  it("simply leaves: there is no ride to pause yet", async () => {
+    render(<RideView link={link} onExit={onExit} profile={DEFAULT_PROFILE} settings={DEFAULT_SETTINGS} />);
+    await settle();
+    expect(screen.getByText("Building the island")).toBeTruthy();
+    escape();
+    expect(onExit).toHaveBeenCalledTimes(1);
+    expect(onExit).toHaveBeenCalledWith();
+    expect(menu()).toBeNull();
+  });
+});
+
+describe("Escape while riding", () => {
+  it("pauses the ride and opens the menu over it, instead of leaving", async () => {
+    await startRiding();
+    pass(20.2);
+    expect(text("hud-time")).toBe("0:20");
+    escape();
+    expect(menu()).not.toBeNull();
+    expect(onExit).not.toHaveBeenCalled();
+    expect(text("pause-time")).toBe("0:20");
+    expect(screen.getByTestId("pause-roads").textContent).toBe("Coast road");
+  });
+
+  it("holds time, distance and the recording while the menu is open, and keeps drawing the world", async () => {
+    await startRiding();
+    pass(20.2);
+    escape();
+    const before = { time: text("hud-time"), ridden: text("hud-ridden"), climbed: text("hud-climbed"), drawn: world.renders };
+    // The rider keeps pedalling hard, for minutes.
+    link.pushTelemetry({ powerW: 900, cadenceRpm: 110, heartRateBpm: 180 });
+    pass(300);
+    expect(text("hud-time")).toBe(before.time);
+    expect(text("hud-ridden")).toBe(before.ridden);
+    expect(text("hud-climbed")).toBe(before.climbed);
+    expect(world.renders).toBeGreaterThan(before.drawn + 1000);
+
+    fireEvent.click(screen.getByRole("button", { name: "Save and finish" }));
+    const result = onExit.mock.calls[0]?.[0];
+    expect(result?.summary.elapsedS).toBeCloseTo(20, 0);
+    expect(result?.samples.length).toBeLessThanOrEqual(21);
+    // None of the 900 W ridden with the menu open is in the ride.
+    expect(result?.summary.maxPowerW).toBe(200);
+    expect(result?.summary.averagePowerW).toBeCloseTo(200, 0);
+  });
+
+  it("carries on from where it was, at Escape again or at the button", async () => {
+    await startRiding();
+    pass(20.2);
+    escape();
+    pass(60);
+    escape();
+    expect(menu()).toBeNull();
+    pass(5);
+    expect(text("hud-time")).toBe("0:25");
+
+    escape();
+    fireEvent.click(screen.getByRole("button", { name: "Carry on" }));
+    expect(menu()).toBeNull();
+    pass(5);
+    expect(text("hud-time")).toBe("0:30");
+    expect(onExit).not.toHaveBeenCalled();
+  });
+
+  it("does not open and close again while the key is held down", async () => {
+    await startRiding();
+    pass(20.2);
+    escape();
+    fireEvent.keyDown(window, { code: "Escape", repeat: true });
+    fireEvent.keyDown(window, { code: "Escape", repeat: true });
+    expect(menu()).not.toBeNull();
+  });
+
+  it("keeps the trainer on the gradient the rider stopped on", async () => {
+    await startRiding();
+    pass(20.2);
+    escape();
+    const sent = link.callsTo("setSimulation");
+    expect(sent.length).toBeGreaterThan(0);
+    pass(120);
+    expect(link.callsTo("setSimulation")).toHaveLength(sent.length);
+    expect((sent.at(-1)?.[0] as { gradePct: number }).gradePct).toBeCloseTo(2, 1);
+  });
+
+  it("shows the display behind the menu as out of reach", async () => {
+    await startRiding();
+    pass(20.2);
+    escape();
+    expect(document.querySelector(".hud")?.hasAttribute("inert")).toBe(true);
+    escape();
+    expect(document.querySelector(".hud")?.hasAttribute("inert")).toBe(false);
+  });
+});
+
+describe("the menu's ways out", () => {
+  it("Save and finish hands the ride back, to be summed up", async () => {
+    await startRiding();
+    pass(30.2);
+    escape();
+    fireEvent.click(screen.getByRole("button", { name: "Save and finish" }));
+    expect(onExit).toHaveBeenCalledTimes(1);
+    const result = onExit.mock.calls[0]?.[0];
+    expect(result?.summary.elapsedS).toBeCloseTo(30, 0);
+    expect(result?.routeNames).toEqual(["Coast road"]);
+    expect(result?.track.length).toBe((result?.samples.length ?? 0) * 2);
+    expect(result?.island).toEqual({ minX: -1000, minZ: -3000, sizeX: 7000, sizeZ: 6000, peakM: 700 });
+  });
+
+  it("Discard ride asks, then leaves without a ride to sum up", async () => {
+    await startRiding();
+    pass(30.2);
+    escape();
+    fireEvent.click(screen.getByRole("button", { name: "Discard ride" }));
+    expect(onExit).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Discard ride" }));
+    expect(onExit).toHaveBeenCalledTimes(1);
+    expect(onExit).toHaveBeenCalledWith();
+  });
+
+  it("offers no saving for a ride of a few seconds, and leaving it hands nothing back", async () => {
+    await startRiding();
+    pass(3);
+    escape();
+    expect(screen.queryByRole("button", { name: "Save and finish" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Leave ride" }));
+    expect(onExit).toHaveBeenCalledTimes(1);
+    expect(onExit).toHaveBeenCalledWith();
+  });
+
+  it("cannot be used to make a short ride long enough to keep", async () => {
+    await startRiding();
+    pass(3);
+    escape();
+    pass(60);
+    escape();
+    escape();
+    expect(screen.queryByRole("button", { name: "Save and finish" })).toBeNull();
+  });
+});
+
+describe("the view settling onto another road", () => {
+  /** A rider's eyes at a point, looking 14 m along a compass bearing and a little down. */
+  const looking = (x: number, z: number, bearingDeg: number, rollRad = 0): CameraPose => {
+    const bearing = (bearingDeg * Math.PI) / 180;
+    return { position: [x, 41.6, z], lookAt: [x + 14 * Math.sin(bearing), 41.25, z - 14 * Math.cos(bearing)], rollRad };
+  };
+  const ahead = (pose: CameraPose): number => Math.hypot(pose.lookAt[0] - pose.position[0], pose.lookAt[2] - pose.position[2]);
+  const bearingOf = (pose: CameraPose): number =>
+    (Math.atan2(pose.lookAt[0] - pose.position[0], -(pose.lookAt[2] - pose.position[2])) * 180) / Math.PI;
+
+  it("is the plain easing across for a turning that forks gently away", () => {
+    const before = looking(0, 0, 90, 0.05);
+    const after = looking(1, 0.5, 70);
+    const carry = carryOver(before, after);
+    for (const sinceS of [0, 0.3, 0.8, SETTLE_S, 3]) {
+      const later = looking(1 + sinceS * 8, 0.5 - sinceS * 3, 70);
+      expect(settleView(later, before, carry, sinceS)).toEqual(easeFrom(later, carry, sinceS));
+    }
+  });
+
+  describe("when the new road goes back the way the rider came", () => {
+    // Down the side road heading south-east, then onto the main road heading north-west, across the lane.
+    const before = looking(0, 0, 121);
+    const after = looking(-2, -2, -59);
+    const carry = carryOver(before, after);
+    const during = Array.from({ length: 91 }, (_, i) => (i / 90) * SETTLE_S);
+    /** The new road's own view a while later: the rider has moved on along it. */
+    const onward = (sinceS: number): CameraPose => looking(-2 - sinceS * 7, -2 - sinceS * 4, -59);
+
+    it("starts from the view the rider had", () => {
+      const first = settleView(after, before, carry, 0);
+      expect(first.position[0]).toBeCloseTo(before.position[0], 6);
+      expect(first.lookAt[0]).toBeCloseTo(before.lookAt[0], 6);
+      expect(first.lookAt[2]).toBeCloseTo(before.lookAt[2], 6);
+    });
+
+    it("turns the head round, and never drops the eyes to the road under the wheels", () => {
+      // Easing the looked-at point straight across would carry it through the rider: for a
+      // moment the view would be the tarmac, seen from above.
+      const straightAcross = Math.min(...during.map((sinceS) => ahead(easeFrom(onward(sinceS), carry, sinceS))));
+      expect(straightAcross).toBeLessThan(2);
+      for (const sinceS of during) expect(ahead(settleView(onward(sinceS), before, carry, sinceS))).toBeGreaterThan(13);
+    });
+
+    it("turns steadily one way round, in steps the eye can follow", () => {
+      let last = bearingOf(settleView(onward(0), before, carry, 0));
+      let turned = 0;
+      for (const sinceS of during.slice(1)) {
+        const now = bearingOf(settleView(onward(sinceS), before, carry, sinceS));
+        const step = ((now - last + 540) % 360) - 180;
+        expect(Math.abs(step)).toBeLessThan(6);
+        turned += step;
+        last = now;
+      }
+      expect(Math.abs(turned)).toBeCloseTo(180, 0);
+    });
+
+    it("ends as the new road's own view", () => {
+      const settled = settleView(onward(SETTLE_S), before, carry, SETTLE_S);
+      const own = onward(SETTLE_S);
+      settled.position.forEach((value, i) => expect(value).toBeCloseTo(own.position[i] ?? 0, 6));
+      settled.lookAt.forEach((value, i) => expect(value).toBeCloseTo(own.lookAt[i] ?? 0, 6));
+    });
+  });
+});

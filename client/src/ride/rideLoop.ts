@@ -18,6 +18,11 @@ const LOOK_AHEAD_M = 60;
 const LOOK_AHEAD_STEP_M = 2;
 /** Slower than this with no power at the pedals, the rider counts as stopped. */
 const STOPPED_MPS = 0.3;
+/**
+ * Less power than this is nobody pedalling. Some trainers report a watt or two at rest; taken at
+ * its word, that would keep the bike creeping along the flat and the ride from ever pausing.
+ */
+export const PEDALLING_W = 5;
 /** Stopped for this long, the ride pauses: the clock waits for the rider. */
 export const PAUSE_AFTER_S = 3;
 
@@ -48,11 +53,26 @@ export interface Ride {
   readonly state: RideState;
   /** The road being ridden. */
   readonly route: Route;
+  /** The rider has the ride held (the pause menu is open): nothing moves and no time passes. */
+  readonly held: boolean;
+  /**
+   * Holds the ride where it is, or lets it carry on. While held, `advance` does nothing at all,
+   * so no pedalling and no waiting can add to the ride, and nothing is owed when it carries on.
+   * This is the rider's own pause; `state.paused` is the clock waiting for a rider who has stopped.
+   */
+  hold(on: boolean): void;
   /** Carries on along another road from a point on it, keeping speed, time and distance ridden. */
   switchTo(route: Route, distanceM: number, direction: 1 | -1): void;
   /**
+   * Says what the start of the road being ridden leads onto. A rider coming back down to the
+   * start then rolls on along that road from the given point, with the speed they have, instead
+   * of stopping to turn round as at a true end. It holds for the road being ridden now: any change
+   * of road forgets it. `null` makes the start an end again.
+   */
+  continueAtStart(onto: { route: Route; distanceM: number; direction: 1 | -1 } | null): void;
+  /**
    * Advances the ride by the real time since the last call.
-   * @param powerW power at the pedals; `null` (no reading) counts as zero
+   * @param powerW power at the pedals; `null` (no reading) and anything under `PEDALLING_W` count as zero
    */
   advance(dtS: number, powerW: number | null): void;
 }
@@ -73,6 +93,20 @@ export function createRide(firstRoute: Route, params: RideParams, startDistanceM
     paused: true,
   };
   let owed = 0;
+  let held = false;
+  /** What the start of the road being ridden leads onto, if anything. */
+  let beyondStart: { route: Route; distanceM: number; direction: 1 | -1 } | null = null;
+
+  /** Puts the rider on a road, at a point on it. Speed, time and distance ridden are untouched. */
+  function moveTo(next: Route, distanceM: number, direction: 1 | -1): void {
+    route = next;
+    beyondStart = null;
+    const wanted = next.closed ? ((distanceM % next.length) + next.length) % next.length : distanceM;
+    const furthestOnIt = next.closed ? next.length - 1e-6 : next.length;
+    state.distanceM = Math.min(Math.max(wanted, 0), furthestOnIt);
+    state.direction = direction;
+    state.gradePct = next.at(state.distanceM).gradePct * direction;
+  }
   /** Seconds the rider has been stopped. A ride begins as if stopped for a while: nothing runs until the first pedal stroke. */
   let stoppedForS = PAUSE_AFTER_S;
 
@@ -108,7 +142,15 @@ export function createRide(firstRoute: Route, params: RideParams, startDistanceM
       }
       return;
     }
-    // At either end the rider stops, turns, and sets off again.
+    // Back at a start that leads onto another road: roll on along it, as fast as before, from
+    // however far this step went past the join.
+    if (state.distanceM <= 0 && state.direction === -1 && beyondStart) {
+      const { route: onward, distanceM: joinM, direction } = beyondStart;
+      state.riddenM += before - state.distanceM;
+      moveTo(onward, joinM - state.distanceM * direction, direction);
+      return;
+    }
+    // At a true end the rider stops, turns, and sets off again.
     if (state.distanceM >= route.length || state.distanceM <= 0) {
       state.distanceM = Math.min(Math.max(state.distanceM, 0), route.length);
       state.direction = state.distanceM <= 0 ? 1 : -1;
@@ -122,17 +164,24 @@ export function createRide(firstRoute: Route, params: RideParams, startDistanceM
     get route() {
       return route;
     },
+    get held() {
+      return held;
+    },
+    hold(on) {
+      held = on;
+      // Whatever part of a step was owed is dropped: the ride carries on from a clean frame.
+      owed = 0;
+    },
     switchTo(next, distanceM, direction) {
-      route = next;
-      const furthestOnIt = next.closed ? next.length - 1e-6 : next.length;
-      state.distanceM = Math.min(Math.max(distanceM, 0), furthestOnIt);
-      state.direction = direction;
-      state.gradePct = next.at(state.distanceM).gradePct * direction;
+      moveTo(next, distanceM, direction);
+    },
+    continueAtStart(onto) {
+      beyondStart = onto;
     },
     advance(dtS, powerW) {
-      if (!(dtS > 0)) return;
+      if (held || !(dtS > 0)) return;
       owed = Math.min(owed + dtS, MAX_CATCH_UP_S);
-      const power = powerW !== null && Number.isFinite(powerW) ? Math.max(powerW, 0) : 0;
+      const power = powerW !== null && Number.isFinite(powerW) && powerW >= PEDALLING_W ? powerW : 0;
       while (owed >= STEP_S) {
         step(power);
         owed -= STEP_S;

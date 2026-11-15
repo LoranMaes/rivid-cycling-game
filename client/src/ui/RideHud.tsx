@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState } from "preact/hooks";
-import { type ElevationProfile, MIN_PROFILE_RANGE_M, type OutlinePoint } from "../ride/profile";
+import { type ElevationProfile, MIN_PROFILE_RANGE_M } from "../ride/profile";
 import { HISTORY_SECONDS, type HistoryPoint, type RideStatsSnapshot } from "../ride/stats";
+import { type MapWorld, RideMap } from "./RideMap";
+import { AHEAD_M, type MapMode, type MapPosition, type MapRider } from "./rideMapView";
 
 export const PROFILE_WIDTH = 520;
 const PROFILE_HEIGHT = 74;
 const GRAPH_HEIGHT = 40;
-const MAP_SIZE = 132;
-const MAP_PADDING = 14;
 /** The power graph's scale never shrinks below this, so an easy spin does not look like a sprint. */
 const MIN_POWER_SCALE_W = 300;
 const HEART_RATE_RANGE: [low: number, high: number] = [60, 200];
@@ -38,7 +38,18 @@ export interface RideHudProps {
   riderKg: number;
   stats: RideStatsSnapshot;
   profile: ElevationProfile;
-  outline: OutlinePoint[];
+  /** The island and its roads, for the map. The same object for the whole ride. */
+  map: MapWorld;
+  /** The road being ridden, by its id. */
+  routeId: string;
+  /** Where the rider is on the island and which way they are going, as of this update. */
+  position: MapPosition;
+  /** The same, asked for every frame the map draws, so that it moves as smoothly as the world does. */
+  live?: () => MapPosition;
+  /** Everyone else on the island, for the map. */
+  others?: readonly MapRider[];
+  /** The pause menu is open over the display: the keyboard is the menu's, and nothing here can be reached. */
+  menuOpen?: boolean;
   frameMs: number;
   /** Show how long a frame takes. Off unless the rider asks for it. */
   showFrameRate: boolean;
@@ -78,14 +89,43 @@ export function gradeColour(gradePct: number): string {
   return (GRADE_COLOURS.find(([below]) => gradePct < below) ?? GRADE_COLOURS[GRADE_COLOURS.length - 1])?.[1] ?? "#d9d2c3";
 }
 
-/** A reading: the number large, its unit small beside it. */
-function Reading({ id, value, unit, class: className }: { id: string; value: string; unit: string; class?: string }) {
+/**
+ * A reading: the number large, its unit small beside it.
+ *
+ * Every reading has a place of fixed width. A figure longer than its place was made for (the time
+ * after an hour, a climb of a thousand metres) is set a little closer, so it still fits and
+ * nothing beside it moves.
+ *
+ * @param room the most characters the figure may have at full size
+ */
+function Reading({
+  id,
+  value,
+  unit,
+  room,
+  class: className,
+  colour,
+}: {
+  id: string;
+  value: string;
+  unit?: string;
+  room: number;
+  class?: string;
+  colour?: string;
+}) {
+  const classes = ["reading", className, value.length > room ? "tight" : null].filter(Boolean).join(" ");
   return (
-    <div class={`reading ${className ?? ""}`} data-testid={id}>
+    <div class={classes} data-testid={id} style={colour ? { color: colour } : undefined}>
       <b>{value}</b>
-      <span>{unit}</span>
+      {unit && <span>{unit}</span>}
     </div>
   );
+}
+
+/** Kilometres ridden: two decimals, and one from a hundred kilometres on, so there are never more than five characters. */
+function showKm(metres: number): string {
+  const km = metres / 1000;
+  return km.toFixed(Number(km.toFixed(2)) >= 100 ? 1 : 2);
 }
 
 /**
@@ -156,25 +196,6 @@ function Profile({ profile, distanceM, routeLengthM }: Pick<RideHudProps, "profi
   );
 }
 
-function RouteMap({ outline, distanceM, routeLengthM }: Pick<RideHudProps, "outline" | "distanceM" | "routeLengthM">) {
-  const inner = MAP_SIZE - MAP_PADDING * 2;
-  const place = (point: OutlinePoint): [number, number] => [MAP_PADDING + point.x * inner, MAP_PADDING + point.y * inner];
-  const index = Math.round((Math.min(Math.max(distanceM, 0), routeLengthM) / routeLengthM) * (outline.length - 1));
-  const rider = outline[index];
-  const [cx, cy] = rider ? place(rider) : [0, 0];
-  return (
-    <svg class="map" viewBox={`0 0 ${MAP_SIZE} ${MAP_SIZE}`} role="img" aria-label="Map of the route, north up">
-      <polyline points={outline.map((point) => place(point).map((v) => v.toFixed(1)).join(",")).join(" ")} class="map-route" />
-      {/* Positions are reported relative to the drawing area, which is what the test checks against. */}
-      <circle data-testid="map-rider" data-size={inner} cx={cx - MAP_PADDING} cy={cy - MAP_PADDING} r={5.5} class="map-rider" transform={`translate(${MAP_PADDING} ${MAP_PADDING})`} />
-    </svg>
-  );
-}
-
-/**
- * The question at a junction: stay or turn. Large, and answered with one key, because the rider's
- * hands are on the bars. Saying nothing means staying on the road.
- */
 /** How long the question takes to fade once the junction is passed. */
 const JUNCTION_LEAVE_MS = 450;
 
@@ -205,38 +226,50 @@ function useLingering(
   };
 }
 
+/**
+ * The question at a junction: stay or turn. Large, and answered with one key, because the rider's
+ * hands are on the bars. Saying nothing means staying on the road.
+ */
 function Junction({
   junction,
   routeName,
   onChoose,
   leaving,
+  listening,
 }: {
   junction: JunctionQuestion;
   routeName: string;
   onChoose: (taking: boolean) => void;
   leaving: boolean;
+  /** The arrow keys answer the question. Not while a menu has the keyboard. */
+  listening: boolean;
 }) {
+  const question = useRef<HTMLElement>(null);
   useEffect(() => {
-    if (leaving) return;
+    if (leaving || !listening) return;
     const onKey = (event: KeyboardEvent): void => {
+      // Arrow keys pressed in another control are meant for it: a slider moves, a list scrolls.
+      // The question's own buttons are no such thing.
+      const control = event.target instanceof Element ? event.target.closest("input, select, textarea, button") : null;
+      if (control && !question.current?.contains(control)) return;
       if (event.code === "ArrowRight") onChoose(true);
       if (event.code === "ArrowLeft") onChoose(false);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [onChoose, leaving]);
+  }, [onChoose, leaving, listening]);
   const inM = Math.max(Math.round(junction.distanceM / 10) * 10, 10);
   return (
-    <section class={leaving ? "hud-junction leaving" : "hud-junction"} role="radiogroup" aria-label={`Junction in ${inM} m`} aria-hidden={leaving}>
-      <p class="hud-junction-distance">
+    <section ref={question} class={leaving ? "hud-junction leaving" : "hud-junction"} role="radiogroup" aria-label={`Junction in ${inM} m`} aria-hidden={leaving}>
+      <p class="hud-junction-distance glass">
         Junction in <b>{inM} m</b>
       </p>
       <div class="hud-junction-choices">
-        <button type="button" role="radio" aria-checked={!junction.taking} disabled={leaving} onClick={() => onChoose(false)}>
+        <button type="button" class="glass" role="radio" aria-checked={!junction.taking} disabled={leaving} onClick={() => onChoose(false)}>
           <kbd aria-hidden="true">←</kbd>
           <b>Stay on {routeName}</b>
         </button>
-        <button type="button" role="radio" aria-checked={junction.taking} disabled={leaving} onClick={() => onChoose(true)}>
+        <button type="button" class="glass" role="radio" aria-checked={junction.taking} disabled={leaving} onClick={() => onChoose(true)}>
           <b>{junction.name}</b>
           <span>{junction.detail}</span>
           <kbd aria-hidden="true">→</kbd>
@@ -253,18 +286,20 @@ function Junction({
  * the largest thing on screen, and everything scales with the height of the window.
  */
 export function RideHud(props: RideHudProps) {
-  const { stats } = props;
+  const { stats, menuOpen = false } = props;
   const question = useLingering(props.junction, props.routeName);
+  /** Which view the map is in, to say beside it how much it shows. */
+  const [mapView, setMapView] = useState<MapMode>("ahead");
   const remainingM = props.direction === 1 ? props.routeLengthM - props.distanceM : props.distanceM;
   const wattsPerKg = props.powerW === null ? null : props.powerW / props.riderKg;
   return (
-    <div class="hud">
-      <section class="panel hud-effort" aria-label="Effort">
-        <Reading id="hud-power" class="power" value={show(props.powerW)} unit="W" />
+    <div class="hud" inert={menuOpen}>
+      <section class="panel glass hud-effort" aria-label="Effort">
+        <Reading id="hud-power" class="power" value={show(props.powerW)} unit="W" room={4} />
         <div class="hud-effort-row">
-          <Reading id="hud-cadence" value={show(props.cadenceRpm)} unit="rpm" />
-          <Reading id="hud-heart-rate" class="heart-rate" value={show(props.heartRateBpm)} unit="bpm" />
-          <Reading id="hud-wkg" value={show(wattsPerKg, 1)} unit="W/kg" />
+          <Reading id="hud-cadence" value={show(props.cadenceRpm)} unit="rpm" room={3} />
+          <Reading id="hud-heart-rate" class="heart-rate" value={show(props.heartRateBpm)} unit="bpm" room={3} />
+          <Reading id="hud-wkg" value={show(wattsPerKg, 1)} unit="W/kg" room={3} />
         </div>
         <p class="hud-average">
           <span data-testid="hud-average-power">
@@ -276,15 +311,13 @@ export function RideHud(props: RideHudProps) {
       </section>
 
       <section class="hud-centre" aria-label="Ride">
-        <div class="panel hud-bar">
-          <Reading id="hud-speed" value={props.speedKph.toFixed(1)} unit="km/h" />
-          <Reading id="hud-ridden" value={(stats.riddenM / 1000).toFixed(2)} unit="km" />
-          <Reading id="hud-climbed" value={stats.climbedM.toFixed(0)} unit="m" />
-          <div class="reading" data-testid="hud-time">
-            <b>{formatDuration(props.elapsedS)}</b>
-          </div>
+        <div class="panel glass hud-bar">
+          <Reading id="hud-speed" value={props.speedKph.toFixed(1)} unit="km/h" room={4} />
+          <Reading id="hud-ridden" value={showKm(stats.riddenM)} unit="km" room={5} />
+          <Reading id="hud-climbed" value={stats.climbedM.toFixed(0)} unit="m" room={3} />
+          <Reading id="hud-time" value={formatDuration(props.elapsedS)} room={5} />
         </div>
-        <div class="panel hud-route" key={props.routeName}>
+        <div class="panel glass hud-route" key={props.routeName}>
           <Profile profile={props.profile} distanceM={props.distanceM} routeLengthM={props.routeLengthM} />
           <p class="hud-route-line">
             <b data-testid="hud-route">{props.routeName}</b>
@@ -297,19 +330,28 @@ export function RideHud(props: RideHudProps) {
         </div>
       </section>
 
-      <section class="panel hud-where" aria-label="Position">
-        <RouteMap key={props.routeName} outline={props.outline} distanceM={props.distanceM} routeLengthM={props.routeLengthM} />
-        <div class="reading grade" data-testid="hud-grade" style={{ color: gradeColour(props.gradePct) }}>
-          <b>{props.gradePct.toFixed(1)}</b>
-          <span>%</span>
+      <section class="panel glass hud-where" aria-label="Position">
+        <RideMap
+          world={props.map}
+          position={props.position}
+          live={props.live}
+          routeId={props.routeId}
+          others={props.others}
+          keysOff={menuOpen}
+          onMode={setMapView}
+        />
+        <div class="hud-where-foot">
+          <Reading id="hud-grade" class="grade" value={props.gradePct.toFixed(1)} unit="%" room={4} colour={gradeColour(props.gradePct)} />
+          <span data-testid="hud-map-view">{mapView === "ahead" ? `Next ${AHEAD_M} m` : "Whole route"}</span>
         </div>
       </section>
 
       {question.junction && (
-        <Junction junction={question.junction} routeName={question.stayOn} onChoose={props.onChoose} leaving={question.leaving} />
+        <Junction junction={question.junction} routeName={question.stayOn} onChoose={props.onChoose} leaving={question.leaving} listening={!menuOpen} />
       )}
-      {props.paused && !props.junction && (
-        <p class="hud-paused" role="status">
+      {/* Shown with the junction's question too: a rider who stops short of the turning still needs to know why the clock stands. */}
+      {props.paused && !menuOpen && (
+        <p class="hud-paused glass" role="status">
           Paused. Pedal to carry on.
         </p>
       )}
@@ -319,7 +361,7 @@ export function RideHud(props: RideHudProps) {
       </div>
 
       <p class="hud-hint">
-        Esc to finish.
+        Esc to pause.
         {props.showFrameRate && ` ${props.frameMs.toFixed(1)} ms a frame, ${(1000 / props.frameMs).toFixed(0)} a second.`}
       </p>
     </div>

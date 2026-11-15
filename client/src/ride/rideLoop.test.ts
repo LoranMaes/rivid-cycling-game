@@ -233,6 +233,24 @@ describe("ride", () => {
       expect(ride.state.distanceM).toBe(at);
     });
 
+    it("pauses a stopped rider whose trainer still reports a watt or two", () => {
+      const ride = createRide(straight(2000, 0), params);
+      run(ride, 20, 1 / 60, 250);
+      // Noise from the trainer at rest, on the flat, where a couple of watts would otherwise keep the bike creeping.
+      run(ride, 180, 1 / 60, 2);
+      expect(ride.state.paused).toBe(true);
+      const frozen = { ...ride.state };
+      run(ride, 30, 1 / 60, 3);
+      expect(ride.state.elapsedS).toBe(frozen.elapsedS);
+      expect(ride.state.distanceM).toBe(frozen.distanceM);
+    });
+
+    it("does not start the ride on a watt or two before the first pedal stroke", () => {
+      const ride = createRide(straight(1000, 0), params);
+      run(ride, 10, 1 / 60, 2);
+      expect(ride.state).toMatchObject({ paused: true, elapsedS: 0, distanceM: 0 });
+    });
+
     it("carries on at once when the pedals turn again", () => {
       const ride = createRide(straight(2000, 8), params);
       run(ride, 20, 1 / 60, 250);
@@ -252,6 +270,109 @@ describe("ride", () => {
       expect(ride.state.paused).toBe(false);
       expect(ride.state.elapsedS - before.elapsedS).toBeCloseTo(30, 1);
       expect(ride.state.distanceM).toBeGreaterThan(before.distanceM + 100);
+    });
+  });
+
+  describe("held by the rider", () => {
+    it("stands still while held, whatever the pedals do", () => {
+      const ride = createRide(straight(5000, -4), params);
+      run(ride, 30, 1 / 60, 220);
+      const frozen = { ...ride.state };
+      ride.hold(true);
+      expect(ride.held).toBe(true);
+      // Minutes of hard pedalling, down a hill, with the menu open: none of it counts.
+      run(ride, 300, 1 / 60, 600);
+      expect(ride.state).toEqual(frozen);
+    });
+
+    it("carries on from where it was with the speed it had, and has no time to catch up", () => {
+      const ride = createRide(straight(5000, 0), params);
+      run(ride, 30, 1 / 60, 220);
+      const frozen = { ...ride.state };
+      ride.hold(true);
+      // One very long frame while held, as when the tab was in the background.
+      ride.advance(120, 220);
+      ride.hold(false);
+      expect(ride.held).toBe(false);
+      ride.advance(1 / 60, 220);
+      expect(ride.state.elapsedS - frozen.elapsedS).toBeLessThanOrEqual(0.0201);
+      expect(ride.state.distanceM - frozen.distanceM).toBeLessThan(frozen.speedMps * 0.03);
+      expect(ride.state.speedMps).toBeCloseTo(frozen.speedMps, 1);
+    });
+
+    it("does not count the wait as the rider having stopped", () => {
+      const ride = createRide(straight(5000, 0), params);
+      run(ride, 30, 1 / 60, 220);
+      ride.hold(true);
+      run(ride, 60, 1 / 60, 0);
+      ride.hold(false);
+      ride.advance(1 / 60, 0);
+      // Still rolling: the clock's own pause is for a rider who has come to a stop on the road.
+      expect(ride.state.paused).toBe(false);
+    });
+  });
+
+  describe("a road whose start leads onto another", () => {
+    /** 300 m down at 6% to the start, where a level road carries on. */
+    function descending() {
+      const hill = straight(300, 6);
+      const onward = straight(2000, 0);
+      const ride = createRide(hill, params, 300);
+      // To the top end first, where the rider turns round, then down.
+      rideUntilTurned(ride, 1);
+      ride.continueAtStart({ route: onward, distanceM: 700, direction: 1 });
+      return { ride, hill, onward };
+    }
+
+    it("rolls on along that road with the speed it had, instead of stopping to turn", () => {
+      const { ride, hill, onward } = descending();
+      let speedBefore = 0;
+      let riddenBefore = 0;
+      let elapsedBefore = 0;
+      for (let frames = 0; frames < 60 * 300 && ride.route === hill; frames++) {
+        speedBefore = ride.state.speedMps;
+        riddenBefore = ride.state.riddenM;
+        elapsedBefore = ride.state.elapsedS;
+        ride.advance(1 / 60, 0);
+      }
+      expect(ride.route).toBe(onward);
+      expect(speedBefore).toBeGreaterThan(5);
+      expect(ride.state.speedMps).toBeCloseTo(speedBefore, 1);
+      expect(ride.state.direction).toBe(1);
+      // Past the joining point by what was left of the step that reached the start: no metre lost or made up.
+      expect(ride.state.distanceM).toBeGreaterThanOrEqual(700);
+      expect(ride.state.distanceM).toBeLessThan(700 + speedBefore / 60 + 1e-6);
+      expect(ride.state.riddenM - riddenBefore).toBeCloseTo(ride.state.speedMps * (ride.state.elapsedS - elapsedBefore), 2);
+      expect(ride.state.gradePct).toBeCloseTo(0, 6);
+      expect(ride.state.paused).toBe(false);
+    });
+
+    it("does not pause a rider who coasts on to it", () => {
+      const { ride, hill } = descending();
+      for (let frames = 0; frames < 60 * 300 && ride.route === hill; frames++) ride.advance(1 / 60, 0);
+      run(ride, 4, 1 / 60, 0);
+      expect(ride.state.paused).toBe(false);
+      expect(ride.state.speedMps).toBeGreaterThan(3);
+    });
+
+    it("is for the road it was given for: after a change of road the start is an end again", () => {
+      const { ride } = descending();
+      const other = straight(200, 0);
+      ride.switchTo(other, 100, -1);
+      for (let frames = 0; frames < 60 * 300 && ride.state.direction === -1; frames++) ride.advance(1 / 60, 150);
+      expect(ride.route).toBe(other);
+      expect(ride.state.direction).toBe(1);
+      expect(ride.state.speedMps).toBeLessThan(0.5);
+    });
+
+    it("still stops and turns at the far end", () => {
+      const hill = straight(300, 6);
+      const ride = createRide(hill, params, 250);
+      ride.continueAtStart({ route: straight(2000, 0), distanceM: 700, direction: 1 });
+      rideUntilTurned(ride, 1);
+      expect(ride.route).toBe(hill);
+      expect(ride.state.direction).toBe(-1);
+      expect(ride.state.speedMps).toBeLessThan(0.5);
     });
   });
 

@@ -15,7 +15,8 @@ const BASE = process.env.WORLD_URL ?? "http://localhost:5173/";
 const PORT = 9334;
 const WIDTH = 1512;
 const HEIGHT = 982;
-const OUT = resolve(import.meta.dirname, "../../docs/flow");
+// FLOW_OUT sends the pictures somewhere else, for a trial run that leaves the documents alone.
+const OUT = process.env.FLOW_OUT ?? resolve(import.meta.dirname, "../../docs/flow");
 
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 
@@ -167,6 +168,11 @@ try {
   // 6. Around the island.
   await ride("loop", 600, 12);
   await shot("08-coastal-loop");
+  // The map opens on the road ahead, turned to the way the rider is going. M, or the button on
+  // the map, moves out to the whole route with north up.
+  await run(key("KeyM"));
+  await sleep(1400);
+  await shot("08a-whole-route-map");
   // Coming up to the junction, the rider is asked which way; here they choose the climb.
   await ride("loop", 6540, 6);
   await run(key("ArrowRight"));
@@ -180,8 +186,15 @@ try {
   await ride("climb", 8413, 26);
   await shot("11-crater-rim");
 
-  // 7. Leaving the ride: its totals, and the file for Garmin Connect or Strava.
+  // 7. Escape pauses the ride and opens the menu over it: the ride so far, and the ways on.
   await run(key("Escape"));
+  await until(`!!document.querySelector('[role="dialog"]')`, 5000);
+  await sleep(1000);
+  await shot("11b-paused");
+
+  // 8. Saving and finishing: the ride's totals, and the file for Garmin Connect or Strava.
+  await run(`${button("Save and finish")}.click()`);
+  await until(`!!document.querySelector(".share-picture")`, 20_000);
   await sleep(600);
   await shot("12-ride-complete");
 
