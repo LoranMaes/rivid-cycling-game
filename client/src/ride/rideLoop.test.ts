@@ -192,4 +192,88 @@ describe("ride", () => {
     expect(ride.state.riddenM).toBeCloseTo(60 + (60 - ride.state.distanceM), 6);
     expect(ride.state.lap).toBe(0);
   });
+
+  describe("pausing", () => {
+    it("waits, paused, until the first pedal stroke", () => {
+      const ride = createRide(straight(1000, 0), params);
+      expect(ride.state.paused).toBe(true);
+      run(ride, 10, 1 / 60, null);
+      expect(ride.state).toMatchObject({ paused: true, elapsedS: 0, distanceM: 0 });
+      run(ride, 2, 1 / 60, 200);
+      expect(ride.state.paused).toBe(false);
+      expect(ride.state.elapsedS).toBeCloseTo(2, 1);
+    });
+
+    it("pauses three seconds after the rider has come to a stop, and the clock stops with it", () => {
+      const ride = createRide(straight(2000, 8), params);
+      run(ride, 20, 1 / 60, 250);
+      // Uphill with no power the bike stops within seconds.
+      let stoppedAt: number | null = null;
+      for (let t = 0; t < 60 && !ride.state.paused; t += 1 / 60) {
+        ride.advance(1 / 60, 0);
+        if (stoppedAt === null && ride.state.speedMps < 0.01) stoppedAt = ride.state.elapsedS;
+      }
+      expect(ride.state.paused).toBe(true);
+      expect(stoppedAt).not.toBeNull();
+      expect(ride.state.elapsedS - (stoppedAt ?? 0)).toBeGreaterThan(2);
+      expect(ride.state.elapsedS - (stoppedAt ?? 0)).toBeLessThan(4);
+      const frozen = { ...ride.state };
+      run(ride, 30, 1 / 60, 0);
+      expect(ride.state.elapsedS).toBe(frozen.elapsedS);
+      expect(ride.state.distanceM).toBe(frozen.distanceM);
+      expect(ride.state.riddenM).toBe(frozen.riddenM);
+    });
+
+    it("does not roll backwards or creep while stopped on a hill", () => {
+      const ride = createRide(straight(2000, 8), params, 500);
+      run(ride, 20, 1 / 60, 250);
+      run(ride, 60, 1 / 60, 0);
+      const at = ride.state.distanceM;
+      run(ride, 60, 1 / 60, 0);
+      expect(ride.state.distanceM).toBe(at);
+    });
+
+    it("carries on at once when the pedals turn again", () => {
+      const ride = createRide(straight(2000, 8), params);
+      run(ride, 20, 1 / 60, 250);
+      run(ride, 60, 1 / 60, 0);
+      expect(ride.state.paused).toBe(true);
+      const before = ride.state.elapsedS;
+      ride.advance(1 / 60, 180);
+      expect(ride.state.paused).toBe(false);
+      expect(ride.state.elapsedS).toBeGreaterThan(before);
+    });
+
+    it("keeps the clock running while coasting downhill without pedalling", () => {
+      const ride = createRide(straight(3000, -6), params);
+      run(ride, 5, 1 / 60, 200);
+      const before = { ...ride.state };
+      run(ride, 30, 1 / 60, 0);
+      expect(ride.state.paused).toBe(false);
+      expect(ride.state.elapsedS - before.elapsedS).toBeCloseTo(30, 1);
+      expect(ride.state.distanceM).toBeGreaterThan(before.distanceM + 100);
+    });
+  });
+
+  describe("changing roads", () => {
+    it("carries speed, time and distance ridden over onto the new road", () => {
+      const ride = createRide(straight(1000, 0), params);
+      run(ride, 30, 1 / 60, 220);
+      const before = { ...ride.state };
+      const hill = straight(800, 7);
+      ride.switchTo(hill, 40, 1);
+      expect(ride.route).toBe(hill);
+      expect(ride.state).toMatchObject({
+        distanceM: 40,
+        direction: 1,
+        speedMps: before.speedMps,
+        elapsedS: before.elapsedS,
+        riddenM: before.riddenM,
+      });
+      expect(ride.state.gradePct).toBeCloseTo(7, 2);
+      run(ride, 1, 1 / 60, 220);
+      expect(ride.state.distanceM).toBeGreaterThan(40);
+      expect(ride.state.riddenM).toBeGreaterThan(before.riddenM);
+    });
+  });
 });

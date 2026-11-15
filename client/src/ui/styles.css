@@ -226,6 +226,37 @@ form.sheet-body { width: min(640px, 100%); }
 .reading.grade b { font-size: calc(var(--u) * 6.4); }
 .reading.grade span { color: inherit; font-size: calc(var(--u) * 2.6); font-weight: 700; }
 
+.hud-paused {
+  position: absolute; left: 50%; top: 46%; transform: translate(-50%, -50%); pointer-events: none;
+  padding: calc(var(--u) * 1.4) calc(var(--u) * 3.2); border-radius: calc(var(--u) * 1.2);
+  background: rgba(14, 31, 43, 0.78); backdrop-filter: blur(14px);
+  font-variation-settings: var(--wide); font-weight: 700; font-size: calc(var(--u) * 3.4); letter-spacing: -0.02em;
+}
+.hud-junction {
+  position: absolute; left: 50%; bottom: calc(var(--u) * 9); transform: translateX(-50%); pointer-events: auto;
+  display: grid; gap: calc(var(--u) * 1.2); justify-items: center; width: min(92vw, calc(var(--u) * 96));
+  animation: junction-in 0.35s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+@keyframes junction-in { from { opacity: 0; transform: translate(-50%, calc(var(--u) * 2)); } }
+.hud-junction-distance {
+  padding: calc(var(--u) * 0.5) calc(var(--u) * 1.8); border-radius: 999px; background: rgba(14, 31, 43, 0.82);
+  font-size: calc(var(--u) * 2.1); color: var(--paper-dim);
+}
+.hud-junction-distance b { color: var(--paper); font-variant-numeric: tabular-nums; }
+.hud-junction-choices { display: grid; grid-template-columns: 1fr 1fr; gap: calc(var(--u) * 1.2); width: 100%; }
+.hud-junction button {
+  display: grid; grid-template-columns: auto 1fr; align-items: center; column-gap: calc(var(--u) * 1.6); text-align: left;
+  padding: calc(var(--u) * 1.8) calc(var(--u) * 2.4); border-radius: calc(var(--u) * 1.4); cursor: pointer;
+  background: rgba(14, 31, 43, 0.82); backdrop-filter: blur(14px); border: 2px solid transparent; color: var(--paper);
+}
+.hud-junction button:last-child { grid-template-columns: 1fr auto; }
+.hud-junction button:last-child kbd { grid-row: 1 / span 2; grid-column: 2; }
+.hud-junction button b { font-variation-settings: var(--wide); font-weight: 720; font-size: calc(var(--u) * 3.1); letter-spacing: -0.02em; line-height: 1.05; }
+.hud-junction button span { grid-column: 1; font-size: calc(var(--u) * 1.8); color: var(--paper-dim); }
+.hud-junction kbd { font: inherit; font-size: calc(var(--u) * 3.4); font-weight: 700; color: var(--paper-dim); line-height: 1; }
+.hud-junction button[aria-checked="true"] { background: var(--sulphur); color: var(--deep); }
+.hud-junction button[aria-checked="true"] span, .hud-junction button[aria-checked="true"] kbd { color: rgba(14, 31, 43, 0.7); }
+@media (prefers-reduced-motion: reduce) { .hud-junction { animation: none; } }
 .hud-trace { position: absolute; left: calc(var(--u) * 2.2); bottom: calc(var(--u) * 2.2); width: min(46vw, calc(var(--u) * 70)); height: calc(var(--u) * 7); }
 .hud-trace svg { width: 100%; height: 100%; }
 .line-power, .line-heart-rate { fill: none; stroke-width: 2.5; stroke-linejoin: round; stroke-linecap: round; vector-effect: non-scaling-stroke; filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.55)); }

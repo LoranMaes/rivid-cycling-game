@@ -16,6 +16,10 @@ const MAX_SIDEWAYS_ACCELERATION = 4; // m/s²
 const BRAKING = 3; // m/s²
 const LOOK_AHEAD_M = 60;
 const LOOK_AHEAD_STEP_M = 2;
+/** Slower than this with no power at the pedals, the rider counts as stopped. */
+const STOPPED_MPS = 0.3;
+/** Stopped for this long, the ride pauses: the clock waits for the rider. */
+export const PAUSE_AFTER_S = 3;
 
 /** The fastest a bend of this curvature can be ridden, in m/s. */
 export function cornerSpeedLimit(curvature: number): number {
@@ -36,10 +40,16 @@ export interface RideState {
   riddenM: number;
   /** Times round a loop completed. Stays 0 on a road with two ends. */
   lap: number;
+  /** The rider has stopped: time stands still until the pedals turn. True before the first pedal stroke. */
+  paused: boolean;
 }
 
 export interface Ride {
   readonly state: RideState;
+  /** The road being ridden. */
+  readonly route: Route;
+  /** Carries on along another road from a point on it, keeping speed, time and distance ridden. */
+  switchTo(route: Route, distanceM: number, direction: 1 | -1): void;
   /**
    * Advances the ride by the real time since the last call.
    * @param powerW power at the pedals; `null` (no reading) counts as zero
@@ -48,7 +58,8 @@ export interface Ride {
 }
 
 /** @param startDistanceM where on the route to begin; out-of-range values are brought onto the route */
-export function createRide(route: Route, params: RideParams, startDistanceM = 0): Ride {
+export function createRide(firstRoute: Route, params: RideParams, startDistanceM = 0): Ride {
+  let route = firstRoute;
   const furthest = route.closed ? route.length - 1e-6 : route.length;
   const start = Number.isFinite(startDistanceM) ? Math.min(Math.max(startDistanceM, 0), furthest) : 0;
   const state: RideState = {
@@ -59,8 +70,11 @@ export function createRide(route: Route, params: RideParams, startDistanceM = 0)
     direction: 1,
     riddenM: 0,
     lap: 0,
+    paused: true,
   };
   let owed = 0;
+  /** Seconds the rider has been stopped. A ride begins as if stopped for a while: nothing runs until the first pedal stroke. */
+  let stoppedForS = PAUSE_AFTER_S;
 
   /** The fastest the rider may go now and still be slow enough for every bend ahead. */
   function allowedSpeed(): number {
@@ -73,6 +87,12 @@ export function createRide(route: Route, params: RideParams, startDistanceM = 0)
   }
 
   function step(powerW: number): void {
+    stoppedForS = powerW > 0 || state.speedMps > STOPPED_MPS ? 0 : stoppedForS + STEP_S;
+    state.paused = stoppedForS >= PAUSE_AFTER_S;
+    if (state.paused) {
+      state.speedMps = 0;
+      return;
+    }
     state.gradePct = route.at(state.distanceM).gradePct * state.direction;
     const speed = stepSpeed(state.speedMps, powerW, state.gradePct, 0, params, STEP_S);
     state.speedMps = Math.min(speed, allowedSpeed());
@@ -99,6 +119,16 @@ export function createRide(route: Route, params: RideParams, startDistanceM = 0)
 
   return {
     state,
+    get route() {
+      return route;
+    },
+    switchTo(next, distanceM, direction) {
+      route = next;
+      const furthestOnIt = next.closed ? next.length - 1e-6 : next.length;
+      state.distanceM = Math.min(Math.max(distanceM, 0), furthestOnIt);
+      state.direction = direction;
+      state.gradePct = next.at(state.distanceM).gradePct * direction;
+    },
     advance(dtS, powerW) {
       if (!(dtS > 0)) return;
       owed = Math.min(owed + dtS, MAX_CATCH_UP_S);

@@ -1,5 +1,5 @@
-import { cleanup, render, screen } from "@testing-library/preact";
-import { afterEach, describe, expect, it } from "vitest";
+import { cleanup, fireEvent, render, screen } from "@testing-library/preact";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { elevationProfile, routeOutline } from "../ride/profile";
 import { createRoute } from "../ride/route";
 import type { HistoryPoint } from "../ride/stats";
@@ -32,6 +32,9 @@ function props(change: Partial<RideHudProps> = {}): RideHudProps {
     routeName: "Rim road",
     loop: false,
     lap: 0,
+    paused: false,
+    junction: null,
+    onChoose: () => {},
     riderKg: 75,
     stats: { riddenM: 1250, climbedM: 62.4, averagePowerW: 205.6, history: history(60) },
     profile: elevationProfile(route, 101),
@@ -163,5 +166,66 @@ describe("gradeColour", () => {
   it("holds the last colour beyond the scale", () => {
     expect(gradeColour(25)).toBe(gradeColour(10));
     expect(gradeColour(-20)).toBe(gradeColour(-4));
+  });
+
+  describe("when the rider has stopped", () => {
+    it("says the ride is paused and how to carry on", () => {
+      render(<RideHud {...props({ paused: true })} />);
+      expect(screen.getByRole("status").textContent).toBe("Paused. Pedal to carry on.");
+    });
+
+    it("says nothing of the kind while riding", () => {
+      render(<RideHud {...props()} />);
+      expect(screen.queryByRole("status")).toBeNull();
+    });
+  });
+
+  describe("coming up to a junction", () => {
+    const junction = { name: "Volcano climb", detail: "8.5 km, 568 m up", distanceM: 148.6, taking: false };
+
+    it("asks which way, with the distance to the turning and staying as the answer so far", () => {
+      render(<RideHud {...props({ junction, routeName: "Coastal loop" })} />);
+      const question = screen.getByRole("radiogroup", { name: "Junction in 150 m" });
+      expect(question).toBeTruthy();
+      const [stay, turn] = screen.getAllByRole("radio");
+      expect(stay?.textContent).toContain("Stay on Coastal loop");
+      expect(turn?.textContent).toContain("Volcano climb");
+      expect(turn?.textContent).toContain("8.5 km, 568 m up");
+      expect(stay?.getAttribute("aria-checked")).toBe("true");
+      expect(turn?.getAttribute("aria-checked")).toBe("false");
+    });
+
+    it("shows the turning as chosen once it is", () => {
+      render(<RideHud {...props({ junction: { ...junction, taking: true } })} />);
+      const [stay, turn] = screen.getAllByRole("radio");
+      expect(stay?.getAttribute("aria-checked")).toBe("false");
+      expect(turn?.getAttribute("aria-checked")).toBe("true");
+    });
+
+    it("takes the answer from a click", () => {
+      const onChoose = vi.fn();
+      render(<RideHud {...props({ junction, onChoose })} />);
+      fireEvent.click(screen.getAllByRole("radio")[1] as HTMLElement);
+      expect(onChoose).toHaveBeenLastCalledWith(true);
+      fireEvent.click(screen.getAllByRole("radio")[0] as HTMLElement);
+      expect(onChoose).toHaveBeenLastCalledWith(false);
+    });
+
+    it("takes the answer from the arrow keys: right to turn off, left to stay", () => {
+      const onChoose = vi.fn();
+      render(<RideHud {...props({ junction, onChoose })} />);
+      fireEvent.keyDown(window, { code: "ArrowRight" });
+      expect(onChoose).toHaveBeenLastCalledWith(true);
+      fireEvent.keyDown(window, { code: "ArrowLeft" });
+      expect(onChoose).toHaveBeenLastCalledWith(false);
+    });
+
+    it("leaves the arrow keys alone away from junctions", () => {
+      const onChoose = vi.fn();
+      render(<RideHud {...props({ onChoose })} />);
+      fireEvent.keyDown(window, { code: "ArrowRight" });
+      expect(onChoose).not.toHaveBeenCalled();
+      expect(screen.queryByRole("radiogroup")).toBeNull();
+    });
   });
 });

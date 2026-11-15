@@ -3,14 +3,15 @@ import { Logo } from "../brand/Logo";
 import { cameraPose } from "../ride/camera";
 import type { Profile } from "../profile/profile";
 import { createGradeSender } from "../ride/gradeSender";
-import { elevationProfile, routeOutline } from "../ride/profile";
+import { createNavigator, type Junction, locateJunction } from "../ride/junction";
+import { elevationProfile, routeOutline, summariseRoute } from "../ride/profile";
 import { createRideStats } from "../ride/stats";
 import { RideHud, type RideHudProps } from "./RideHud";
 import { DEFAULT_RIDE_PARAMS } from "../ride/physics";
 import { createRecorder, type RideSample, type RideSummary } from "../ride/recorder";
 import { createResolutionGovernor } from "../ride/resolution";
 import { createRide } from "../ride/rideLoop";
-import { createRoute } from "../ride/route";
+import { createRoute, type Route } from "../ride/route";
 import type { TrainerLink } from "../trainer/link";
 import { loadWorld } from "../world/loadWorld";
 import { createWorldView, type WorldView } from "../world/scene";
@@ -82,16 +83,35 @@ export function RideView({ link, onExit, profile, routeId = null, startAtM = 0 }
         setMessage("This world has no roads. Build it again with \"pnpm world:build\".");
         return;
       }
-      const route = createRoute(chosen.centreline, chosen.info.spacingM, chosen.info.closed);
-      const ride = createRide(route, { ...DEFAULT_RIDE_PARAMS, massKg: profile.riderKg + profile.bikeKg }, startAtM);
+      // Every road of the island, and where one leaves another: the rider can turn off at a junction.
+      const routes: Record<string, Route> = {};
+      for (const { info, centreline } of data.routes) routes[info.id] = createRoute(centreline, info.spacingM, info.closed);
+      const facts = Object.fromEntries(
+        data.routes.flatMap(({ info }) => {
+          const road = routes[info.id];
+          return road ? [[info.id, summariseRoute(road, info.id, info.name)] as const] : [];
+        }),
+      );
+      const junctions: Junction[] = data.routes.flatMap(({ info }) => {
+        const from = info.startsAt && routes[info.startsAt.route];
+        const to = routes[info.id];
+        return info.startsAt && from && to
+          ? [{ from: info.startsAt.route, atM: locateJunction(from, to, info.startsAt.distanceM), to: info.id }]
+          : [];
+      });
+      const firstRoute = routes[chosen.info.id];
+      if (!firstRoute) return;
+      const ride = createRide(firstRoute, { ...DEFAULT_RIDE_PARAMS, massKg: profile.riderKg + profile.bikeKg }, startAtM);
+      const navigator = createNavigator(routes, junctions, ride, chosen.info.id);
+      const onChoose = (taking: boolean): void => navigator.choose(taking);
       const recorder = createRecorder(new Date());
       leave = () =>
         onExit(
           ride.state.elapsedS >= MIN_RIDE_S ? { samples: recorder.samples.slice(), summary: recorder.summary() } : undefined,
         );
       const stats = createRideStats();
-      const elevation = elevationProfile(route, 160);
-      const outline = routeOutline(route, 200);
+      let elevation = elevationProfile(ride.route, 160);
+      let outline = routeOutline(ride.route, 200);
 
       // Full resolution while the machine keeps up; less, in steps, if frames fall below 45 a second.
       // The governor works as a share of full resolution, so a window moved to another display keeps its share.
@@ -109,6 +129,20 @@ export function RideView({ link, onExit, profile, routeId = null, startAtM = 0 }
       // The road's gradient goes to the trainer, so resistance follows the terrain.
       const sendGrade = createGradeSender(link);
 
+      /** The question for the display, if a turning is coming up. */
+      const junctionQuestion = (): RideHudProps["junction"] => {
+        const prompt = navigator.prompt;
+        const onto = prompt && facts[prompt.to];
+        return prompt && onto
+          ? {
+              name: onto.name,
+              detail: `${(onto.lengthM / 1000).toFixed(1)} km, ${onto.climbM.toFixed(0)} m up`,
+              distanceM: prompt.distanceM,
+              taking: prompt.taking,
+            }
+          : null;
+      };
+
       let last = performance.now();
       let hudAt = 0;
       let frameMs = 16;
@@ -122,7 +156,12 @@ export function RideView({ link, onExit, profile, routeId = null, startAtM = 0 }
 
         const telemetry = link.telemetry.value;
         ride.advance(dt, telemetry?.powerW ?? null);
-
+        if (navigator.update()) {
+          // Onto another road: its profile and its shape on the map.
+          elevation = elevationProfile(ride.route, 160);
+          outline = routeOutline(ride.route, 200);
+        }
+        const route = ride.route;
         const here = route.at(ride.state.distanceM);
         stats.update(ride.state.elapsedS, ride.state.riddenM, here.y, {
           powerW: telemetry?.powerW ?? null,
@@ -158,9 +197,12 @@ export function RideView({ link, onExit, profile, routeId = null, startAtM = 0 }
             elevationM: here.y,
             elapsedS: ride.state.elapsedS,
             routeLengthM: route.length,
-            routeName: chosen.info.name,
+            routeName: facts[navigator.routeId]?.name ?? chosen.info.name,
             loop: route.closed,
             lap: ride.state.lap,
+            paused: ride.state.paused,
+            junction: junctionQuestion(),
+            onChoose,
             riderKg: profile.riderKg,
             stats: stats.snapshot(),
             profile: elevation,

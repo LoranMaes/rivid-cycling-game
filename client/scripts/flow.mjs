@@ -116,8 +116,6 @@ try {
   // Works whether or not an earlier run left the bridge in simulator mode.
   await run(`(() => { const s = document.querySelector('input[aria-label="Simulator mode"]'); if (!s.checked) s.click(); })()`);
   await until(`document.querySelectorAll(".device-connected").length >= 2`);
-  await run(`${button("Connect")}?.click()`);
-  await until(`document.querySelectorAll(".device-connected").length >= 3`);
   await sleep(1500);
   await shot("03-devices-connected");
 

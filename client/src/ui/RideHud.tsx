@@ -1,3 +1,4 @@
+import { useEffect } from "preact/hooks";
 import { type ElevationProfile, MIN_PROFILE_RANGE_M, type OutlinePoint } from "../ride/profile";
 import { HISTORY_SECONDS, type HistoryPoint, type RideStatsSnapshot } from "../ride/stats";
 
@@ -28,12 +29,27 @@ export interface RideHudProps {
   loop: boolean;
   /** Laps of a loop completed so far. */
   lap: number;
+  /** The rider has stopped and the clock is waiting. */
+  paused: boolean;
+  /** A turning coming up, and what the rider has answered so far; `null` away from junctions. */
+  junction: JunctionQuestion | null;
+  onChoose: (taking: boolean) => void;
   /** The rider's own weight, for watts per kilogram. */
   riderKg: number;
   stats: RideStatsSnapshot;
   profile: ElevationProfile;
   outline: OutlinePoint[];
   frameMs: number;
+}
+
+export interface JunctionQuestion {
+  /** The road the turning leads onto, and a line about it. */
+  name: string;
+  detail: string;
+  /** Metres still to go to the turning. */
+  distanceM: number;
+  /** True once the rider has chosen to turn off. */
+  taking: boolean;
 }
 
 export function formatDuration(seconds: number): string {
@@ -154,6 +170,40 @@ function RouteMap({ outline, distanceM, routeLengthM }: Pick<RideHudProps, "outl
 }
 
 /**
+ * The question at a junction: stay or turn. Large, and answered with one key, because the rider's
+ * hands are on the bars. Saying nothing means staying on the road.
+ */
+function Junction({ junction, routeName, onChoose }: { junction: JunctionQuestion; routeName: string; onChoose: (taking: boolean) => void }) {
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent): void => {
+      if (event.code === "ArrowRight") onChoose(true);
+      if (event.code === "ArrowLeft") onChoose(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onChoose]);
+  const inM = Math.max(Math.round(junction.distanceM / 10) * 10, 10);
+  return (
+    <section class="hud-junction" role="radiogroup" aria-label={`Junction in ${inM} m`}>
+      <p class="hud-junction-distance">
+        Junction in <b>{inM} m</b>
+      </p>
+      <div class="hud-junction-choices">
+        <button type="button" role="radio" aria-checked={!junction.taking} onClick={() => onChoose(false)}>
+          <kbd aria-hidden="true">←</kbd>
+          <b>Stay on {routeName}</b>
+        </button>
+        <button type="button" role="radio" aria-checked={junction.taking} onClick={() => onChoose(true)}>
+          <b>{junction.name}</b>
+          <span>{junction.detail}</span>
+          <kbd aria-hidden="true">→</kbd>
+        </button>
+      </div>
+    </section>
+  );
+}
+
+/**
  * Everything shown over the world during a ride.
  *
  * Sized to be read from the saddle, a couple of metres from a laptop: the number you pace by is
@@ -210,6 +260,13 @@ export function RideHud(props: RideHudProps) {
           <span>%</span>
         </div>
       </section>
+
+      {props.junction && <Junction junction={props.junction} routeName={props.routeName} onChoose={props.onChoose} />}
+      {props.paused && !props.junction && (
+        <p class="hud-paused" role="status">
+          Paused. Pedal to carry on.
+        </p>
+      )}
 
       <div class="hud-trace">
         <Trace history={stats.history} />

@@ -108,6 +108,25 @@ describe("start screen", () => {
     expect(screen.getByTestId("ready-heart-rate").textContent).toBe("Heart rateNot connected");
   });
 
+  it("does not ask for a separate power meter when the trainer measures power itself", async () => {
+    const trainerOnly = {
+      devices: [device("t1", "Tacx Flux S", "ftms")],
+      sources: { ...emptyState.sources, power: "t1", cadence: "t1", control: "t1", speed: "t1" },
+    };
+    render(<App link={createFakeLink(trainerOnly)} loadSummaries={loadSummaries} />);
+    await settle();
+    expect(screen.getByTestId("ready-trainer").textContent).toBe("TrainerTacx Flux S");
+    expect(screen.queryByTestId("ready-power")).toBeNull();
+    expect(screen.getByTestId("ready-heart-rate").textContent).toBe("Heart rateNot connected");
+  });
+
+  it("does not list a power meter as missing when nothing is connected yet", async () => {
+    render(<App link={createFakeLink()} loadSummaries={loadSummaries} />);
+    await settle();
+    expect(screen.getByTestId("ready-trainer").textContent).toBe("TrainerNot connected");
+    expect(screen.queryByTestId("ready-power")).toBeNull();
+  });
+
   it("says so when the bridge is not running, and still lets the rider look at the world", async () => {
     const link = createFakeLink();
     link.setStatus("closed");

@@ -116,7 +116,10 @@ export function HomeScreen({ link, routes, routeId, onChooseRoute, profile, onRi
       </section>
 
       <aside class="home-ready" aria-label="Devices">
-        {READINESS.map(({ metric, label, id }) => {
+        {READINESS.filter(
+          // A trainer measures power itself. A power row is shown only for a separate power meter in use.
+          ({ metric }) => metric !== "power" || (online && !!state?.sources.power && state.sources.power !== state.sources.control),
+        ).map(({ metric, label, id }) => {
           const name = online ? deviceName(state?.sources[metric]) : null;
           return (
             <p key={id} class={name ? "ready on" : "ready"} data-testid={`ready-${id}`}>

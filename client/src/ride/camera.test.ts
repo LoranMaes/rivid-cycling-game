@@ -20,6 +20,7 @@ const riding = (distanceM: number, speedMps: number, direction: 1 | -1 = 1): Rid
   direction,
   riddenM: distanceM,
   lap: 0,
+  paused: false,
   gradePct: 0,
   elapsedS: 0,
 });
