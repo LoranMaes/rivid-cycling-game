@@ -1,0 +1,19 @@
+/*
+  Rivid's palette and typeface, shared by the game (client/) and the website (site/).
+  Change a colour here and both follow.
+
+  Colours come from the island at the end of the day: the sea going dark, ash-white paper, the
+  yellow of sulphur and of road paint, the red of cinder.
+*/
+:root {
+  --rivid-deep: #0e1f2b;          /* the sea at dusk: every dark surface */
+  --rivid-deep-2: #162c3a;        /* a raised dark surface */
+  --rivid-basalt: #24333d;        /* controls on dark */
+  --rivid-paper: #f2ecdf;         /* ash-white: text on dark, light sections */
+  --rivid-paper-2: #e8e0cf;       /* a raised light surface */
+  --rivid-sulphur: #e8c547;       /* the one loud colour: actions, power, the rider's mark */
+  --rivid-sulphur-hover: #f3d463;
+  --rivid-cinder: #e0664a;        /* cinder red: heart rate, problems */
+  --rivid-sea: #86bdb4;           /* sea green: connected, descending */
+  --rivid-font: "Archivo Variable", system-ui, -apple-system, "Segoe UI", sans-serif;
+}

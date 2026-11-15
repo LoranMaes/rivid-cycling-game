@@ -1,3 +1,5 @@
+@import "@rivid/brand/tokens.css";
+
 /*
   Rivid's look.
 
@@ -7,17 +9,17 @@
 */
 :root {
   color-scheme: dark;
-  --deep: #0e1f2b;      /* the sea at dusk: every dark surface */
-  --deep-2: #162c3a;
-  --basalt: #24333d;
-  --paper: #f2ecdf;     /* ash-white: text */
+  --deep: var(--rivid-deep);      /* the sea at dusk: every dark surface */
+  --deep-2: var(--rivid-deep-2);
+  --basalt: var(--rivid-basalt);
+  --paper: var(--rivid-paper);    /* ash-white: text */
   --paper-dim: rgba(242, 236, 223, 0.66);
-  --sulphur: #e8c547;   /* the one loud colour: actions, power, the rider's mark */
-  --picon: #e0664a;     /* cinder red: heart rate, problems */
-  --glass: #86bdb4;     /* sea green: connected, descending */
+  --sulphur: var(--rivid-sulphur); /* the one loud colour: actions, power, the rider's mark */
+  --picon: var(--rivid-cinder);   /* cinder red: heart rate, problems */
+  --glass: var(--rivid-sea);      /* sea green: connected, descending */
   --line: rgba(242, 236, 223, 0.14);
   --wide: "wdth" 125;
-  font-family: "Archivo Variable", system-ui, -apple-system, "Segoe UI", sans-serif;
+  font-family: var(--rivid-font);
   font-size: 16px;
   line-height: 1.45;
 }
@@ -40,7 +42,7 @@ button.cta {
   font-variation-settings: var(--wide); font-weight: 750; font-size: 22px; letter-spacing: -0.01em;
   padding: 18px 40px; border-radius: 10px;
 }
-button.cta:hover:not(:disabled) { background: #f3d463; border-color: #f3d463; }
+button.cta:hover:not(:disabled) { background: var(--rivid-sulphur-hover); border-color: var(--rivid-sulphur-hover); }
 button.cta.small { font-size: 16px; padding: 10px 26px; }
 button.quiet { background: transparent; border-color: transparent; color: var(--paper); text-decoration: underline; text-underline-offset: 5px; text-decoration-color: var(--paper-dim); }
 button.quiet:hover:not(:disabled) { border-color: transparent; text-decoration-color: var(--sulphur); }

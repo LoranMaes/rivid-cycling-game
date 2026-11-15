@@ -1,0 +1,117 @@
+@import "tailwindcss";
+@import "@rivid/brand/tokens.css";
+
+/*
+  The site's design tokens. Raw colours live in brand/tokens.css (shared with the game); here they
+  are given roles, and components only ever use the roles. Tailwind's own palette is switched off
+  so a hue can't sneak into a component.
+
+  Sizes are fluid: clamp() between a phone (22.5rem wide) and a laptop (90rem), in rem and vw, so
+  type follows both the screen and the reader's chosen font size.
+*/
+@theme inline {
+  --color-*: initial;
+  --color-transparent: transparent;
+  --color-current: currentColor;
+  --color-black: #000;
+  --color-white: #fff;
+
+  /* Dark sections */
+  --color-surface: var(--rivid-deep);
+  --color-surface-raised: var(--rivid-deep-2);
+  --color-control: var(--rivid-basalt);
+  --color-ink: var(--rivid-paper);
+  --color-ink-muted: color-mix(in oklab, var(--rivid-paper) 70%, transparent);
+  --color-line: color-mix(in oklab, var(--rivid-paper) 14%, transparent);
+  --color-glass: color-mix(in oklab, var(--rivid-deep) 42%, transparent);
+
+  /* Light sections */
+  --color-paper: var(--rivid-paper);
+  --color-paper-raised: var(--rivid-paper-2);
+  --color-paper-ink: var(--rivid-deep);
+  --color-paper-ink-muted: color-mix(in oklab, var(--rivid-deep) 68%, transparent);
+  --color-paper-line: color-mix(in oklab, var(--rivid-deep) 14%, transparent);
+
+  /* The one loud colour, and two quiet signals */
+  --color-accent: var(--rivid-sulphur);
+  --color-accent-hover: var(--rivid-sulphur-hover);
+  --color-accent-ink: var(--rivid-deep);
+  --color-alert: var(--rivid-cinder);
+  --color-ok: var(--rivid-sea);
+
+  --font-sans: var(--rivid-font);
+
+  /* Fluid type scale */
+  --text-step--1: clamp(0.8125rem, 0.78rem + 0.15vw, 0.875rem);
+  --text-step--1--line-height: 1.45;
+  --text-step-0: clamp(1rem, 0.96rem + 0.2vw, 1.125rem);
+  --text-step-0--line-height: 1.55;
+  --text-step-1: clamp(1.125rem, 1.06rem + 0.33vw, 1.375rem);
+  --text-step-1--line-height: 1.45;
+  --text-step-2: clamp(1.3125rem, 1.2rem + 0.55vw, 1.75rem);
+  --text-step-2--line-height: 1.3;
+  --text-step-3: clamp(1.625rem, 1.4rem + 1.1vw, 2.375rem);
+  --text-step-3--line-height: 1.15;
+  --text-step-4: clamp(2rem, 1.6rem + 2vw, 3.25rem);
+  --text-step-4--line-height: 1.05;
+  --text-step-5: clamp(2.5rem, 1.85rem + 3.2vw, 4.5rem);
+  --text-step-5--line-height: 1;
+  --text-step-6: clamp(2.75rem, 1.7rem + 5vw, 6.5rem);
+  --text-step-6--line-height: 0.95;
+  --text-step-7: clamp(3rem, 1.6rem + 7vw, 9rem);
+  --text-step-7--line-height: 0.92;
+
+  /* Fluid spacing for the page's rhythm */
+  --spacing-section: clamp(4.5rem, 3rem + 7vw, 10rem);
+  --spacing-gutter: clamp(1rem, 0.5rem + 2.5vw, 3rem);
+  --spacing-frame: clamp(0.5rem, 0.25rem + 1vw, 1.25rem);
+
+  --radius-frame: clamp(1.25rem, 0.8rem + 1.6vw, 2.25rem);
+  --radius-card: clamp(1rem, 0.85rem + 0.6vw, 1.5rem);
+
+  --breakpoint-3xl: 120rem;
+
+  --ease-out-soft: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* Archivo's width axis: the wide cut the game uses for its display type and numbers. */
+@utility font-wide {
+  font-variation-settings: "wdth" 125;
+}
+
+@layer base {
+  html {
+    color-scheme: dark;
+    -webkit-text-size-adjust: 100%;
+    text-rendering: optimizeLegibility;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    html {
+      scroll-behavior: smooth;
+    }
+  }
+
+  body {
+    @apply bg-surface font-sans text-step-0 text-ink antialiased;
+  }
+
+  h1,
+  h2,
+  h3 {
+    text-wrap: balance;
+  }
+
+  p {
+    text-wrap: pretty;
+  }
+
+  :focus-visible {
+    outline: 3px solid var(--color-accent);
+    outline-offset: 3px;
+  }
+
+  ::selection {
+    @apply bg-accent text-accent-ink;
+  }
+}

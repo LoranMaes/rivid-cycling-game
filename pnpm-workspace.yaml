@@ -1,4 +1,7 @@
 packages:
+  - brand
   - client
+  - site
 onlyBuiltDependencies:
   - esbuild
+  - sharp
