@@ -4,7 +4,6 @@ import type { Plan } from "./types";
 export { foundingCap };
 
 export const pricing = {
-  eyebrow: "Pricing",
   title: "Half the price of the big names",
   lede: "One subscription, the whole island, every update. Prices include VAT.",
   vatNote: "Prices in euros, VAT included. No payment before launch.",

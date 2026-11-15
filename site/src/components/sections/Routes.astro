@@ -1,0 +1,23 @@
+---
+// The two roads, side by side.
+import { facts } from "../../content/facts";
+import { loops } from "../../content/media";
+import { sections } from "../../content/sections";
+import Container from "../ui/Container.astro";
+import Heading from "../ui/Heading.astro";
+import Section from "../ui/Section.astro";
+import RouteCard from "./RouteCard.astro";
+---
+
+<Section labelledby="routes-title" class="pt-0">
+  <Container>
+    <div class="flex flex-wrap items-end justify-between gap-6">
+      <Heading level={2} id="routes-title" size="lg" class="max-w-[14ch]">{sections.routes.title}</Heading>
+      <p class="max-w-[28rem] text-step-1 text-ink-muted">{sections.routes.lede}</p>
+    </div>
+    <div class="mt-12 grid gap-6 lg:grid-cols-2">
+      <RouteCard route={facts.loop} loop={loops.loop} alt={sections.routes.alts.loop} />
+      <RouteCard route={facts.climb} loop={loops.climb} alt={sections.routes.alts.climb} />
+    </div>
+  </Container>
+</Section>

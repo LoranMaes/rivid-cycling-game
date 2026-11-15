@@ -1,0 +1,28 @@
+---
+// What Rivid is, in one quotable sentence, beside a spec sheet of hard facts from the game.
+import { sections } from "../../content/sections";
+import Container from "../ui/Container.astro";
+import Heading from "../ui/Heading.astro";
+import Section from "../ui/Section.astro";
+
+const { title, lede, specs } = sections.whatItIs;
+---
+
+<Section id="ride" labelledby="what-title">
+  <Container class="grid gap-12 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)] lg:gap-20">
+    <div>
+      <Heading level={2} id="what-title" size="lg" class="max-w-[16ch]">{title}</Heading>
+      <p class="mt-8 max-w-[38rem] text-step-2 text-ink/85">{lede}</p>
+    </div>
+    <dl class="self-end border-t border-line">
+      {
+        specs.map((spec) => (
+          <div class="grid gap-1 border-b border-line py-4 sm:grid-cols-[10rem_minmax(0,1fr)] sm:gap-6">
+            <dt class="text-step--1 font-semibold text-ink-muted">{spec.label}</dt>
+            <dd class="tabular-nums">{spec.value}</dd>
+          </div>
+        ))
+      }
+    </dl>
+  </Container>
+</Section>

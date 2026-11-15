@@ -1,0 +1,28 @@
+---
+// Three plans and the way to claim the founding price: join the list.
+import { plans, pricing } from "../../content/pricing";
+import Container from "../ui/Container.astro";
+import EmailForm from "../ui/EmailForm.astro";
+import Heading from "../ui/Heading.astro";
+import Section from "../ui/Section.astro";
+import PlanCard from "./PlanCard.astro";
+---
+
+<Section id="pricing" labelledby="pricing-title" class="pt-0">
+  <Container>
+    <div class="flex flex-wrap items-end justify-between gap-6">
+      <Heading level={2} id="pricing-title" size="lg" class="max-w-[14ch]">{pricing.title}</Heading>
+      <p class="max-w-[28rem] text-step-1 text-ink-muted">{pricing.lede}</p>
+    </div>
+    <ul class="mt-12 grid gap-6 lg:grid-cols-3">
+      {plans.map((plan) => <PlanCard plan={plan} />)}
+    </ul>
+    <div class="mt-12 grid items-center gap-6 rounded-card border border-line p-[clamp(1.25rem,0.9rem+1.4vw,2.25rem)] lg:grid-cols-[minmax(0,1fr)_minmax(0,34rem)]">
+      <div>
+        <p class="font-wide text-step-2 font-extrabold tracking-[-0.03em]">{pricing.cta}</p>
+        <p class="mt-2 text-step--1 text-ink-muted">{pricing.vatNote}</p>
+      </div>
+      <EmailForm tag="pricing" />
+    </div>
+  </Container>
+</Section>

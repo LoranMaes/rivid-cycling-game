@@ -9,7 +9,6 @@ export interface RoadmapItem {
 }
 
 export const roadmapIntro = {
-  eyebrow: "Roadmap",
   title: "One island, done properly. Then more.",
   lede: "We start small and build in the open. Early-access riders vote on the order.",
   stages: { now: "Now", next: "Next", later: "Later" } satisfies Record<Stage, string>,

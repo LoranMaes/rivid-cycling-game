@@ -3,10 +3,10 @@
 export type Cell = string | boolean;
 
 export const compare = {
-  eyebrow: "The difference",
   title: "Everything the other apps make you choose between",
   lede: "Cartoon worlds let you ride freely. Video apps look real but play a recording. Rivid gives you both.",
   caption: "How Rivid compares with cartoon-style worlds and filmed video routes",
+  priceLabel: "Price a month",
   columns: ["Cartoon-style worlds", "Filmed video routes", "Rivid"] as const,
   rows: [
     { label: "Looks like a real place", values: [false, true, true] },

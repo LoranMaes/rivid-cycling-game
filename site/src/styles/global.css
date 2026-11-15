@@ -64,9 +64,9 @@
   --text-step-4--line-height: 1.05;
   --text-step-5: clamp(2.5rem, 1.85rem + 3.2vw, 4.5rem);
   --text-step-5--line-height: 1;
-  --text-step-6: clamp(2.75rem, 1.7rem + 5vw, 6.5rem);
+  --text-step-6: clamp(2.5rem, 1.7rem + 3.6vw, 5rem);
   --text-step-6--line-height: 0.95;
-  --text-step-7: clamp(3rem, 1.6rem + 7vw, 9rem);
+  --text-step-7: clamp(2.75rem, 1.5rem + 5.2vw, 6rem);
   --text-step-7--line-height: 0.92;
 
   /* Fluid spacing for the page's rhythm */

@@ -1,0 +1,71 @@
+---
+// The glass pill that floats over the page: logo, the page's sections, and the one action. On
+// phones the sections move into a sheet. Over the hero it is see-through; past it, it firms up.
+import { nav } from "../../content/nav";
+import Button from "../ui/Button.astro";
+import Icon from "../ui/Icon.astro";
+import Logo from "../ui/Logo.astro";
+---
+
+<header class="pointer-events-none fixed inset-x-0 top-0 z-40 px-[calc(var(--spacing-frame)+0.5rem)] pt-[calc(var(--spacing-frame)+0.5rem)]">
+  <nav
+    aria-label="Main"
+    class="pointer-events-auto mx-auto flex max-w-[84rem] items-center gap-4 rounded-full border border-ink/15 bg-surface/30 py-2 ps-5 pe-2 backdrop-blur-xl transition-[background-color,border-color,box-shadow] duration-500 ease-out-soft data-[condensed]:border-line data-[condensed]:bg-surface/85 data-[condensed]:shadow-[0_12px_40px_-12px_rgb(0_0_0/0.5)]"
+    data-site-nav
+  >
+    <a href="#top" class="me-auto rounded-full text-step-1" aria-label={nav.homeLabel}><Logo /></a>
+    <ul class="hidden items-center gap-1 lg:flex">
+      {
+        nav.links.map((link) => (
+          <li>
+            <a href={link.href} class="rounded-full px-4 py-2 text-step--1 font-medium text-ink/80 transition-colors hover:bg-ink/10 hover:text-ink">
+              {link.label}
+            </a>
+          </li>
+        ))
+      }
+    </ul>
+    <Button href={nav.cta.href} class="hidden sm:inline-flex" data-focus-form>{nav.cta.label}</Button>
+    <button
+      type="button"
+      class="grid size-11 place-items-center rounded-full bg-ink/10 text-step-1 text-ink transition-colors hover:bg-ink/20 lg:hidden"
+      aria-label={nav.menuOpen}
+      aria-haspopup="dialog"
+      data-menu-open
+    >
+      <Icon name="menu" />
+    </button>
+  </nav>
+
+  <dialog
+    class="pointer-events-auto m-0 ms-auto h-dvh max-h-none w-full max-w-[26rem] bg-surface-raised p-0 text-ink backdrop:bg-surface/60 backdrop:backdrop-blur-sm open:flex open:flex-col"
+    aria-label="Menu"
+    data-menu
+  >
+    <div class="flex items-center justify-between p-5">
+      <span class="text-step-1"><Logo /></span>
+      <button type="button" class="grid size-11 place-items-center rounded-full bg-ink/10 text-step-1" aria-label={nav.menuClose} data-menu-close>
+        <Icon name="close" />
+      </button>
+    </div>
+    <ul class="grid gap-1 px-5 pt-4">
+      {
+        nav.links.map((link) => (
+          <li>
+            <a href={link.href} class="block rounded-2xl px-4 py-3 font-wide text-step-3 font-extrabold tracking-[-0.03em] hover:bg-ink/5" data-menu-link>
+              {link.label}
+            </a>
+          </li>
+        ))
+      }
+    </ul>
+    <div class="mt-auto p-5">
+      <Button href={nav.cta.href} size="lg" icon="arrow-right" class="w-full" data-menu-link data-focus-form>{nav.cta.label}</Button>
+    </div>
+  </dialog>
+</header>
+
+<script>
+  import { mountNav } from "../../scripts/nav";
+  mountNav();
+</script>

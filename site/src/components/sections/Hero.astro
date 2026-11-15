@@ -1,0 +1,55 @@
+---
+// The first viewport: the island itself, filling a rounded frame, with the promise, the email
+// form and the ride display laid over it.
+import { hero } from "../../content/hero";
+import { loops } from "../../content/media";
+import EmailForm from "../ui/EmailForm.astro";
+import Heading from "../ui/Heading.astro";
+import Icon from "../ui/Icon.astro";
+import LoopVideo from "../ui/LoopVideo.astro";
+import Pill from "../ui/Pill.astro";
+import HudCard from "./HudCard.astro";
+
+const chipIcons = ["bluetooth", "upload"] as const;
+---
+
+<section id="top" class="p-frame" aria-labelledby="hero-title" data-hero>
+  <div class="relative isolate flex min-h-[calc(100svh-2*var(--spacing-frame))] flex-col overflow-hidden rounded-frame bg-surface-raised">
+    <LoopVideo
+      sources={[...loops.hero.sources]}
+      poster={loops.hero.poster}
+      alt={hero.posterAlt}
+      when="load"
+      priority
+      class="absolute inset-0 -z-20"
+      mediaClass="object-[50%_62%]"
+    />
+    <div
+      class="absolute inset-0 -z-10 bg-[linear-gradient(180deg,rgb(14_31_43/0.62)_0%,rgb(14_31_43/0.55)_35%,rgb(14_31_43/0.8)_65%,rgb(14_31_43/0.95)_100%)] lg:bg-[linear-gradient(180deg,rgb(14_31_43/0.4)_0%,rgb(14_31_43/0)_20%,rgb(14_31_43/0)_48%,rgb(14_31_43/0.8)_100%),linear-gradient(90deg,rgb(14_31_43/0.8)_0%,rgb(14_31_43/0.5)_40%,rgb(14_31_43/0)_70%)]"
+      aria-hidden="true"
+    >
+    </div>
+
+    <div class="mt-auto grid gap-10 px-[clamp(1.25rem,0.5rem+3.5vw,4.5rem)] pt-32 pb-[clamp(1.5rem,0.8rem+3vw,4rem)] lg:grid-cols-[minmax(0,1fr)_auto] lg:items-end">
+      <div class="max-w-[52rem]">
+        <Pill dot class="mb-6">{hero.status}</Pill>
+        <Heading level={1} id="hero-title" class="max-w-[13ch] text-ink">{hero.title}</Heading>
+        <p class="mt-6 max-w-[36rem] text-step-1 text-ink/85">{hero.lede}</p>
+        <div id="early-access" class="mt-8 scroll-mt-40">
+          <EmailForm tag="hero" tone="glass" />
+        </div>
+        <ul class="mt-2 flex flex-wrap gap-x-6 gap-y-2 text-step--1 text-ink/75">
+          {
+            hero.chips.map((chip, i) => (
+              <li class="flex items-center gap-2">
+                <Icon name={chipIcons[i] ?? "check"} class="text-accent" />
+                {chip}
+              </li>
+            ))
+          }
+        </ul>
+      </div>
+      <HudCard class="justify-self-start lg:justify-self-end" />
+    </div>
+  </div>
+</section>

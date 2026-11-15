@@ -37,7 +37,7 @@ test("a priority picture loads eagerly with high priority", async () => {
 
 test("a loop video starts with no sources loaded and a poster in place", async () => {
   const html = await container.renderToString(LoopVideo, {
-    props: { sources: [{ src: "/media/loop.webm", type: "video/webm" }], poster: still, alt: "A road", when: "visible" },
+    props: { sources: [{ src: "/media/loop.webm", type: "video/webm" }], poster: still, alt: "A road", when: "visible", class: "relative aspect-video" },
   });
   expect(html).toMatch(/<video[^>]*\bmuted\b/);
   expect(html).toMatch(/<video[^>]*\bplaysinline\b/);

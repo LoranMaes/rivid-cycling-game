@@ -1,7 +1,6 @@
 import type { Faq } from "./types";
 
 export const faqIntro = {
-  eyebrow: "FAQ",
   title: "Questions riders ask",
 } as const;
 

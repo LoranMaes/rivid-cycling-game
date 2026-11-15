@@ -1,9 +1,36 @@
 ---
+import ClosingCta from "../components/sections/ClosingCta.astro";
+import Compare from "../components/sections/Compare.astro";
+import Faq from "../components/sections/Faq.astro";
+import Features from "../components/sections/Features.astro";
+import Hero from "../components/sections/Hero.astro";
+import Pricing from "../components/sections/Pricing.astro";
+import Roadmap from "../components/sections/Roadmap.astro";
+import Routes from "../components/sections/Routes.astro";
+import SiteFooter from "../components/sections/SiteFooter.astro";
+import SiteNav from "../components/sections/SiteNav.astro";
+import WhatItIs from "../components/sections/WhatItIs.astro";
+import Why from "../components/sections/Why.astro";
+import { faqs } from "../content/faq";
+import { plans } from "../content/pricing";
+import { site } from "../content/site";
 import Base from "../layouts/Base.astro";
+import { faqPageLd, softwareApplicationLd } from "../lib/seo";
 ---
 
-<Base>
+<Base structuredData={[softwareApplicationLd(site, plans), faqPageLd(faqs)]}>
+  <SiteNav />
   <main id="main">
-    <h1 class="font-wide text-step-6 font-extrabold text-accent">Rivid</h1>
+    <Hero />
+    <WhatItIs />
+    <Features />
+    <Routes />
+    <Why />
+    <Compare />
+    <Pricing />
+    <Roadmap />
+    <Faq />
+    <ClosingCta />
   </main>
+  <SiteFooter />
 </Base>

@@ -19,7 +19,8 @@ interface Props {
   when: "load" | "visible";
   sizes?: string;
   priority?: boolean;
-  class?: string;
+  /** Must position the box (e.g. `absolute inset-0` or `relative aspect-video`): the layers fill it. */
+  class: string;
   /** Classes for the poster and the video, e.g. object-position. */
   mediaClass?: string;
 }
@@ -27,7 +28,7 @@ interface Props {
 const { sources, poster, alt, when, sizes = "100vw", priority = false, class: className, mediaClass } = Astro.props;
 ---
 
-<div class:list={["relative overflow-hidden", className]} data-loop-video={when}>
+<div class:list={["overflow-hidden", className]} data-loop-video={when}>
   <Picture src={poster} alt={alt} sizes={sizes} priority={priority} class="absolute inset-0" imgClass={`size-full object-cover ${mediaClass ?? ""}`} />
   <video
     class:list={["absolute inset-0 size-full object-cover opacity-0 transition-opacity duration-700 data-[playing]:opacity-100", mediaClass]}

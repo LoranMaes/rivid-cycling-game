@@ -1,5 +1,4 @@
 export const why = {
-  eyebrow: "Why we built Rivid",
   quote: "Riding indoors deserves a world worth looking at.",
   paragraphs: [
     "Zwift showed that an evening on the trainer could feel like riding somewhere, and its community proves it every night. The worlds still look like a game from another decade, and the subscription keeps climbing.",

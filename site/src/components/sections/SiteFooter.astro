@@ -1,0 +1,27 @@
+---
+// Who makes Rivid, how to reach us, and the legal lines.
+import { footer } from "../../content/footer";
+import { nav } from "../../content/nav";
+import Container from "../ui/Container.astro";
+import Logo from "../ui/Logo.astro";
+---
+
+<footer class="pt-16 pb-12 text-step--1 text-ink-muted">
+  <Container class="grid gap-10">
+    <div class="flex flex-wrap items-start justify-between gap-8">
+      <div>
+        <a href="/" class="text-step-2 text-ink"><Logo /></a>
+        <p class="mt-3">{footer.line}</p>
+      </div>
+      <ul class="flex flex-wrap gap-x-6 gap-y-2">
+        {nav.links.map((link) => <li><a href={`/${link.href}`} class="hover:text-ink">{link.label}</a></li>)}
+        <li><a href={footer.privacy.href} class="hover:text-ink">{footer.privacy.label}</a></li>
+        <li><a href={`mailto:${footer.contact}`} class="hover:text-ink">{footer.contact}</a></li>
+      </ul>
+    </div>
+    <div class="flex flex-wrap justify-between gap-4 border-t border-line pt-6">
+      <p>{footer.legal}</p>
+      <p>{footer.copyright}</p>
+    </div>
+  </Container>
+</footer>
