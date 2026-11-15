@@ -39,6 +39,9 @@ The world and the assets are not in the repository; these two commands rebuild t
 | `pnpm --filter client footage` | Records the loops of riding that play behind the start screen, from the game, into `client/public/brand/routes/`. Needs the dev server. |
 | `pnpm --filter client demo` | Records a demo video of the whole flow into `docs/demo/demo.mp4`. Needs the dev server and a bridge started with `--no-ble` and without `--sim`. |
 | `pnpm flow` | Captures every step from start-up to riding into `docs/flow/`. Needs the dev server and a bridge started with `--no-ble` and without `--sim`. |
+| `pnpm desktop:build` | Builds the desktop app (`desktop/dist/mac-arm64/Rivid.app`, a .dmg and a .zip), with the bridge inside. See [docs/desktop.md](docs/desktop.md). |
+| `pnpm desktop:smoke` | Starts the packaged app and checks that it loads the game, reaches its bridge and draws the world. |
+| `cargo run -p relay` | The relay for riding together (port 8787). See [docs/multiplayer.md](docs/multiplayer.md). |
 | `pnpm test` | Runs the Rust and client tests. |
 | `pnpm lint` | Runs clippy and the TypeScript type check. |
 
@@ -75,10 +78,14 @@ works too: `http://localhost:5173/?room=K7QF2M` (add `&relay=wss://your.host` fo
 elsewhere). See [docs/multiplayer.md](docs/multiplayer.md) for the protocol, privacy notes and what
 hosting a relay for friends needs.
 
-The sun stands where your clock says and moves as you ride; it never gets dark (the island holds its
-first or last light). **Settings, Display** fixes the time of day instead, and sets the picture
-quality: Sharpest, Balanced or Fastest. Whatever the choice, if frames fall below 45 a second the
-resolution comes down in steps, and goes back up when there is room.
+The island keeps the real time and weather of the place it is modelled on, Fogo in Cape Verde
+(UTC-1): the sun sets there when it sets there, and after dark you ride by moonlight and a lamp
+that comes on by itself. Cloud, rain and wind come from Open-Meteo for the island's coordinates.
+**Settings, Display** fixes a time of day or a kind of weather instead, chooses what of your own
+bike is in view (handlebars and hands, bare arms, the bike alone, or nothing), sets the volume of
+sound and music, and the picture quality: Sharpest, Balanced or Fastest. Whatever the choice, if
+frames fall below 45 a second the resolution comes down in steps, and goes back up when there is
+room.
 
 Leaving a ride after more than a few seconds shows its totals, with a button to save it as a .FIT file
 for Garmin Connect or Strava. The file carries positions (the island is placed in open Atlantic,

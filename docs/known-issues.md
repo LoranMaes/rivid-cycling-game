@@ -35,24 +35,43 @@ Still open, ours:
 - Rocks only exist within about 115 m of the road. Beyond that the ground is texture on smooth shapes.
 - Looking towards the sun, the far ground is pale with haze.
 
-## Since the second round of feedback (2026-11-15), not yet reviewed by a second pair of eyes
+## Since the third round of feedback (2026-11-15)
 
-The junction choice, auto-pause, the moving sun, the settings area, the start screen, the share
-picture and GPS in the .FIT file were built and tested but have not had an independent review.
+Built by several agents in parallel and put together afterwards. The second round was reviewed
+independently and its findings fixed; this round has not been reviewed as a whole.
 
-- The sky is worked out with light followed only once through the air, then fitted to one
-  photographed late-afternoon sky. It has no clouds, no stars and no night; midday is plain.
-- The land's own shadows now come from horizon maps at 7 m a pixel (they were 3.6 m and for one
-  sun only). Far shadow edges are softer than before.
-- Strava and Garmin Connect get the map and the numbers from the file. The title, the description
-  and the picture have to be added by hand: posting them needs Strava's API, an account system and
-  a server to hold its key, and Strava's public API does not accept photos at all.
+Nobody has ridden any of this on a real trainer, and nobody has listened to the sound.
+
+- **Sound:** tuned by measurement only (levels, spectra, no clipping). Whether the chain sounds
+  like a chain and the music is pleasant needs ears. Wind direction is ignored.
+- **Night and weather:** one flat cloud layer, which at midday reads as painted on a ceiling. Rain
+  has no splashes. The lamp casts no shadows and does not light the handlebars, other riders, the
+  sea or the haze. Stars are invented. A moonless, overcast, rainy night is black outside the beam.
+  Fog is not drawn: haze is capped so the road stays visible. Open-Meteo's free tier is for
+  non-commercial use; selling the game needs a paid plan or another source.
+- **Handlebars and hands:** convincing in long sleeves; bare arms look like a mannequin's. The
+  front tyre is hidden behind the stem. Looking further down than the view does (as a headset
+  would) shows the arms ending and no body. At sunset the bars are close to a silhouette.
+- **Other riders:** smooth and mannequin-like within a few metres; no name above them in the world
+  (names are on the map and in the riders' panel); they cast no shadows on each other and are not
+  lit by the lamp.
+- **Riding together:** anyone with the room code can join, read chat and connect to voice; there
+  are no accounts and no moderation. Text chat has no screen yet. Voice has been exercised between
+  two browser tabs on one machine with a fake microphone; nobody has heard it, and it has not
+  crossed a real network (which may need a TURN server). The relay runs on this computer until it
+  is hosted.
+- **Desktop app:** builds and passes its smoke test unsigned on Apple Silicon. Signing,
+  notarisation, Windows, the Intel build, the release workflow and a real update have never been
+  run. Unsigned builds do not auto-update. The app's update prompt can appear in the middle of a
+  ride. The app does not yet allow connections to a relay (`RELAY_ORIGINS` in `desktop/src/config.js`).
+- **Coming down the climb** the rider arrives facing against the loop, so the view swings round
+  177 degrees in a second and a half as they rejoin it. Only simulated, never ridden in the page.
+- **The trainer stays on the gradient** the rider stopped on while the pause menu is open.
 - The .FIT file's clock is ride time: a pause shortens the recorded day rather than leaving a gap.
-- The start screen's footage shows late light whatever the time of day chosen.
-- The junction prompt answers to the arrow keys and the mouse only; on a trainer a rider may not
-  reach either. A handlebar button or a phone remote is the real answer.
+- Strava and Garmin Connect get the map and the numbers from the file; the title, the description
+  and the picture have to be added by hand.
+- The start screen's footage shows late light whatever the time of day.
 - `tools/assets/fetch.py` still downloads the sky photograph, which is no longer used.
-- The name Rivid has only had a quick web search for clashes among cycling apps.
 
 ## The island and its roads
 
