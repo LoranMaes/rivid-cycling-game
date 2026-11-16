@@ -65,8 +65,8 @@ Nobody has ridden any of this on a real trainer, and nobody has listened to the 
   notarisation, Windows, the Intel build, the release workflow and a real update have never been
   run. Unsigned builds do not auto-update. The app's update prompt can appear in the middle of a
   ride. The app reaches a relay on this computer only (`RELAY_ORIGINS` in `desktop/src/config.js`).
-- **Plants:** 81,444 of them (dry grass, bushes, succulents, iceplant, dead wood, shrubs, a few
-  trees), costing up to about 0.7 ms a frame. The strip beside the road is the thickest, and grass and succulents grow there even through lava; away from it the lava and the upper climb stay bare. Judged from stills only, never in motion, so shimmer and
+- **Plants:** 199,042 of them (dry grass, bushes, succulents, iceplant, dead wood, shrubs, a few
+  trees), costing about 0.5 to 2 ms a frame (measured on a busy machine). The strip beside the road is the thickest, and grass and succulents grow there even through lava; away from it the lava and the upper climb stay bare. Judged from stills only, never in motion, so shimmer and
   the wind's sway are unseen. The leafy tree changes visibly between its near and far form at 45 to
   60 m. Far plants are flat pictures and can be made out as such from a hairpin above. The scans
   are small plants enlarged up to 3.8 times; the trees are only 2.4 to 3.7 m. Iceplant reads as

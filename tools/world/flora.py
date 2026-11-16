@@ -104,17 +104,17 @@ class Species:
 
 
 SPECIES = [
-    Species("grass-tall", 0.50, (0.7, 1.35), 0.25, 0.14, 5.0, 60.0, 3.0, 0.9, dust=0.8, hollow=0.6, rocks=1.0, steepest=0.4, hardy=0.6, drift_m=60, bare=0.5, verge=2.4, pioneer=0.3),
-    Species("grass-low", 0.19, (0.8, 1.5), 0.25, 0.17, 4.75, 45.0, 4.0, 0.8, dust=0.7, hollow=0.4, rocks=0.8, steepest=0.45, hardy=0.8, drift_m=45, bare=0.45, verge=3.0, pioneer=0.35),
-    Species("bush-a", 0.45, (1.3, 2.3), 0.3, 0.04, 6.5, 130.0, 1.8, 1.8, dust=1.0, hollow=0.8, steepest=0.3, hardy=0.3, drift_m=110, bare=0.55, verge=0.7),
-    Species("bush-b", 0.42, (1.2, 2.1), 0.25, 0.04, 6.2, 130.0, 1.8, 1.6, dust=1.0, hollow=0.6, steepest=0.35, hardy=0.4, drift_m=90, bare=0.55, verge=0.7),
-    Species("succulent-a", 0.15, (1.5, 2.7), 0.25, 0.03, 5.6, 55.0, 2.2, 0.9, dust=0.5, hollow=0.2, rocks=1.4, steepest=0.5, hardy=0.9, drift_m=50, bare=0.6, verge=0.8, pioneer=0.4),
-    Species("succulent-b", 0.18, (1.4, 2.4), 0.2, 0.026, 5.6, 55.0, 2.0, 0.8, dust=0.5, hollow=0.2, rocks=1.4, steepest=0.5, hardy=0.9, drift_m=40, bare=0.6, verge=0.8, pioneer=0.4),
-    Species("iceplant", 0.08, (2.2, 3.8), 0.3, 0.07, 5.3, 50.0, 4.0, 0.9, dust=0.6, hollow=0.0, coast=1.0, steepest=0.25, drift_m=55, bare=0.6),
-    Species("branch", 0.44, (0.9, 1.5), 0.2, 0.004, 6.0, 60.0, 1.0, 1.0, dust=0.6, hollow=1.0, steepest=0.3, hardy=0.2, drift_m=80, bare=0.5),
-    Species("shrub", 0.73, (1.1, 1.7), 0.45, 0.007, 7.5, 160.0, 1.5, 2.5, dust=0.9, hollow=1.6, steepest=0.25, drift_m=120, bare=0.6),
-    Species("tree-leafy", 1.41, (1.7, 2.5), 1.6, 0.0016, 11.0, 600.0, 1.6, 7.0, dust=0.8, hollow=2.2, coast=0.5, steepest=0.22, drift_m=220, bare=0.6),
-    Species("tree-quiver", 1.42, (1.6, 2.6), 1.0, 0.0008, 12.0, 600.0, 1.3, 9.0, dust=0.5, hollow=0.6, coast=-0.2, steepest=0.3, hardy=0.3, drift_m=260, bare=0.62),
+    Species("grass-tall", 0.50, (0.7, 1.35), 0.25, 0.238, 5.0, 60.0, 3.0, 0.9, dust=0.8, hollow=0.6, rocks=1.0, steepest=0.4, hardy=0.6, drift_m=60, bare=0.38, verge=2.4, pioneer=0.45),
+    Species("grass-low", 0.19, (0.8, 1.5), 0.25, 0.2975, 4.75, 45.0, 4.0, 0.8, dust=0.7, hollow=0.4, rocks=0.8, steepest=0.45, hardy=0.8, drift_m=45, bare=0.33, verge=3.0, pioneer=0.50),
+    Species("bush-a", 0.45, (1.3, 2.3), 0.3, 0.064, 6.5, 130.0, 1.8, 1.8, dust=1.0, hollow=0.8, steepest=0.3, hardy=0.3, drift_m=110, bare=0.43, verge=0.7),
+    Species("bush-b", 0.42, (1.2, 2.1), 0.25, 0.064, 6.2, 130.0, 1.8, 1.6, dust=1.0, hollow=0.6, steepest=0.35, hardy=0.4, drift_m=90, bare=0.43, verge=0.7),
+    Species("succulent-a", 0.15, (1.5, 2.7), 0.25, 0.048, 5.6, 55.0, 2.2, 0.9, dust=0.5, hollow=0.2, rocks=1.4, steepest=0.5, hardy=0.9, drift_m=50, bare=0.48, verge=0.8, pioneer=0.55),
+    Species("succulent-b", 0.18, (1.4, 2.4), 0.2, 0.0442, 5.6, 55.0, 2.0, 0.8, dust=0.5, hollow=0.2, rocks=1.4, steepest=0.5, hardy=0.9, drift_m=40, bare=0.48, verge=0.8, pioneer=0.55),
+    Species("iceplant", 0.08, (2.2, 3.8), 0.3, 0.098, 5.3, 50.0, 4.0, 0.9, dust=0.6, hollow=0.0, coast=1.0, steepest=0.25, drift_m=55, bare=0.48),
+    Species("branch", 0.44, (0.9, 1.5), 0.2, 0.006, 6.0, 60.0, 1.0, 1.0, dust=0.6, hollow=1.0, steepest=0.3, hardy=0.2, drift_m=80, bare=0.38),
+    Species("shrub", 0.73, (1.1, 1.7), 0.45, 0.0119, 7.5, 160.0, 1.5, 2.5, dust=0.9, hollow=1.6, steepest=0.25, drift_m=120, bare=0.48),
+    Species("tree-leafy", 1.41, (1.7, 2.5), 1.6, 0.0028, 11.0, 600.0, 1.6, 7.0, dust=0.8, hollow=2.2, coast=0.5, steepest=0.22, drift_m=220, bare=0.48),
+    Species("tree-quiver", 1.42, (1.6, 2.6), 1.0, 0.0014, 12.0, 600.0, 1.3, 9.0, dust=0.5, hollow=0.6, coast=-0.2, steepest=0.3, hardy=0.3, drift_m=260, bare=0.50),
 ]
 
 
