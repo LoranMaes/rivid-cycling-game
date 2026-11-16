@@ -62,95 +62,13 @@ select, input[type="number"] { background: var(--deep); border: 1px solid var(--
   padding: 8px 18px; border-radius: 999px; background: var(--picon); color: #1c0a05; font-weight: 600; font-size: 14px;
 }
 
-/* ---- start screen: footage of the chosen route is the page; the words sit in its sky and sea */
-.home {
-  position: relative; isolation: isolate; overflow: hidden;
-  min-height: 100vh; display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: auto 1fr;
-  padding: clamp(24px, 4.5vh, 56px) clamp(24px, 4.5vw, 72px);
-  background: var(--deep) image-set(url("/brand/hero-1920.jpg") 1x, url("/brand/hero.jpg") 2x) center / cover no-repeat;
-}
-.home-backdrop { position: absolute; inset: 0; z-index: -2; background: var(--deep); }
-.home-backdrop video {
-  position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover;
-  opacity: 0; transition: opacity 1.2s ease;
-}
-.home-backdrop video.on { opacity: 1; }
-/* Darkness where the words are, and none where the road is. */
-.home::before {
-  content: ""; position: absolute; inset: 0; z-index: -1;
-  background:
-    linear-gradient(100deg, rgba(14, 31, 43, 0.9) 0%, rgba(14, 31, 43, 0.62) 36%, rgba(14, 31, 43, 0) 66%),
-    linear-gradient(0deg, rgba(14, 31, 43, 0.7) 0%, rgba(14, 31, 43, 0) 36%),
-    linear-gradient(180deg, rgba(14, 31, 43, 0.45) 0%, rgba(14, 31, 43, 0) 18%);
-}
+/* The start screen is built with Tailwind: HomeScreen.tsx and home/, with the theme in tailwind.css. */
 @keyframes fade-in { from { opacity: 0; } }
-@keyframes title-in { from { opacity: 0; transform: translateY(0.1em); letter-spacing: -0.06em; } }
-@keyframes wipe-in { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0 0 0 0); } }
-@keyframes breathe { 50% { box-shadow: 0 0 0 0.45em rgba(232, 197, 71, 0); } }
-.home-nav { display: flex; align-items: center; gap: 6px 22px; flex-wrap: wrap; justify-content: flex-end; }
-.home-light { display: inline-flex; align-items: center; gap: 0.7em; font-size: clamp(15px, 1.8vh, 19px); color: var(--paper); }
-.home-light::before {
-  content: ""; width: 0.62em; height: 0.62em; border-radius: 50%; background: var(--sulphur);
-  box-shadow: 0 0 0 0 rgba(232, 197, 71, 0.55); animation: breathe 4.5s ease-out infinite;
-}
-.home-header { grid-column: 1 / -1; }
-.home-route { align-self: end; max-width: 640px; display: grid; gap: clamp(14px, 2.2vh, 26px); }
-.home-line { font-size: clamp(16px, 1.9vh, 21px); color: var(--paper-dim); }
-.home-route h1 {
-  font-variation-settings: var(--wide); font-weight: 800; letter-spacing: -0.035em; line-height: 0.92;
-  font-size: clamp(64px, 13.5vh, 168px);
-  animation: title-in 0.7s cubic-bezier(0.2, 0.8, 0.2, 1) both;
-}
-.home-line { max-width: 30em; animation: fade-in 0.6s 0.12s both; }
-.route-facts { animation: fade-in 0.6s 0.2s both; }
-.route-profile { animation: wipe-in 1.2s 0.25s cubic-bezier(0.4, 0, 0.2, 1) both; }
-.route-facts { display: flex; gap: clamp(28px, 4vw, 64px); }
-.route-facts dd { font-variation-settings: var(--wide); font-weight: 700; font-size: clamp(26px, 4.2vh, 46px); line-height: 1.05; font-variant-numeric: tabular-nums; }
-.route-facts dt { color: var(--paper-dim); font-size: 15px; }
-.route-facts div { display: grid; }
-.route-profile { width: 100%; height: clamp(44px, 7vh, 78px); display: block; }
-.route-profile polygon { fill: rgba(242, 236, 223, 0.16); }
-.route-profile polyline { fill: none; stroke: var(--sulphur); stroke-width: 2.5; vector-effect: non-scaling-stroke; stroke-linejoin: round; }
-.route-choice { display: flex; flex-wrap: wrap; gap: 10px; }
-.route-choice button {
-  display: grid; gap: 1px; text-align: left; padding: 10px 18px 11px; border-radius: 10px; cursor: pointer;
-  background: rgba(14, 31, 43, 0.5); border: 1.5px solid var(--line); color: var(--paper-dim); font-size: 15px;
-}
-.route-choice button b { color: var(--paper); font-size: 18px; font-weight: 650; }
-.route-choice button { backdrop-filter: blur(10px); transition: background 0.2s, border-color 0.2s, transform 0.2s; }
-.route-choice button:hover { background: rgba(14, 31, 43, 0.72); transform: translateY(-1px); }
-.route-choice button[aria-checked="true"] { border-color: var(--sulphur); background: rgba(14, 31, 43, 0.8); }
-.together { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; font-size: 15px; color: var(--paper-dim); }
-.together b { color: var(--paper); font-variation-settings: var(--wide); font-weight: 700; font-size: 20px; letter-spacing: 0.06em; }
-.together input {
-  width: 9.5em; padding: 8px 12px; border-radius: 8px; border: 1.5px solid var(--line); background: rgba(14, 31, 43, 0.5);
-  backdrop-filter: blur(10px); text-transform: uppercase; letter-spacing: 0.08em;
-}
-.together input::placeholder { text-transform: none; letter-spacing: 0; color: var(--paper-dim); }
-.together-problem { flex-basis: 100%; color: var(--picon); }
-.home-actions { display: flex; align-items: center; gap: 22px; margin-top: 6px; }
-.home-problem { padding: 14px 18px; border-left: 4px solid var(--picon); background: rgba(14, 31, 43, 0.72); max-width: 34em; }
-.home-ready {
-  align-self: end; justify-self: end; display: grid; gap: 2px; min-width: 250px; padding: 16px 20px;
-  background: rgba(14, 31, 43, 0.6); backdrop-filter: blur(16px) saturate(1.2); border-radius: 12px;
-}
-.ready { display: flex; justify-content: space-between; gap: 28px; padding: 7px 0; border-top: 1px solid var(--line); }
-.ready:first-child { border-top: 0; }
-.ready span { color: var(--paper-dim); }
-.ready b { font-weight: 600; color: var(--paper-dim); }
-.ready.on b { color: var(--glass); }
-.ready.on b::before {
-  content: ""; display: inline-block; width: 0.5em; height: 0.5em; margin-right: 0.6em; border-radius: 50%; vertical-align: 0.08em;
-  background: var(--glass); box-shadow: 0 0 0 0 rgba(134, 189, 180, 0.5); animation: breathe 3.2s ease-out infinite;
-}
 button.cta { transition: background 0.15s, transform 0.15s; }
 button.cta:hover:not(:disabled) { transform: translateY(-1px); }
 @media (prefers-reduced-motion: reduce) {
-  .home-route h1, .home-line, .route-facts, .route-profile, .home-light::before, .ready.on b::before, .settings-body { animation: none; }
-  .home-backdrop video { transition: none; }
+  .settings-body { animation: none; }
 }
-
-.home-header { display: flex; align-items: center; justify-content: space-between; gap: 20px; }
 
 /* ---- sheets: profile and the end of a ride */
 .sheet {
@@ -556,8 +474,4 @@ button.pause-choice.danger:hover { background: #ea7a60; }
 
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; }
-}
-@media (max-width: 760px) {
-  .home { grid-template-columns: 1fr; }
-  .home-ready { justify-self: stretch; margin-top: 20px; }
 }

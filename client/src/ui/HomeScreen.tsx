@@ -1,17 +1,31 @@
+import { useEffect, useRef } from "preact/hooks";
 import { BRAND } from "../brand/brand";
 import { Logo } from "../brand/Logo";
 import type { Profile } from "../profile/profile";
-import { MIN_PROFILE_RANGE_M, type RouteSummary } from "../ride/profile";
-import { useState } from "preact/hooks";
-import { generateRoomCode, normaliseRoomCode } from "../multiplayer/protocol";
-import type { Metric, TrainerLink } from "../trainer/link";
+import type { RouteSummary } from "../ride/profile";
+import type { TrainerLink } from "../trainer/link";
 import { describeConditions } from "../world/conditions";
 import type { TimeOfDay } from "../world/sun";
 import type { Weather } from "../world/weather";
+import type { World, Worlds } from "../world/worlds";
+import { Backdrop } from "./home/Backdrop";
+import { Button } from "./home/Button";
+import { HOME_COPY, type Instruction } from "./home/copy";
+import { Devices } from "./home/Devices";
+import { deviceReadiness } from "./home/readiness";
+import { RouteHero } from "./home/RouteHero";
+import { RoutePicker } from "./home/RoutePicker";
+import { Together } from "./home/Together";
+import { WorldPicker } from "./home/WorldPicker";
 
 export interface HomeScreenProps {
   link: TrainerLink;
-  /** The routes' facts; `null` while loading; an Error when the world has not been built. */
+  /** Every world there is to ride in. */
+  worlds: Worlds;
+  /** The world being looked at. */
+  world: World;
+  onChooseWorld: (id: string) => void;
+  /** That world's routes; `null` while loading; an Error when the world has not been built. */
   routes: RouteSummary[] | Error | null;
   /** The route that Start riding will open. */
   routeId: string | null;
@@ -21,7 +35,7 @@ export interface HomeScreenProps {
   onDevices: () => void;
   onProfile: () => void;
   onSettings: () => void;
-  /** The time of day the rider has chosen for the island. */
+  /** The time of day the rider has chosen for the world. */
   timeOfDay: TimeOfDay;
   /** The weather that will be ridden in. */
   weather: Weather;
@@ -30,111 +44,26 @@ export interface HomeScreenProps {
   onRoom: (room: string | null) => void;
 }
 
-/** Choosing who to ride with: a room is a short code, and whoever has it rides in the same world. */
-function Together({ room, onRoom }: { room: string | null; onRoom: (room: string | null) => void }) {
-  const [typed, setTyped] = useState("");
-  const [problem, setProblem] = useState(false);
-  const join = (): void => {
-    const code = normaliseRoomCode(typed);
-    setProblem(code === null);
-    if (code) onRoom(code);
-  };
-  if (room) {
-    return (
-      <div class="together">
-        <span>Riding together in room</span>
-        <b data-testid="room">{room}</b>
-        <button type="button" class="quiet" onClick={() => onRoom(null)}>
-          Leave room
-        </button>
-      </div>
-    );
-  }
+/** What went wrong and what to type to put it right. */
+function Problem({ instruction }: { instruction: Instruction }) {
   return (
-    <div class="together">
-      <span>Ride together</span>
-      <input
-        type="text"
-        aria-label="Room code"
-        placeholder="Room code"
-        maxLength={14}
-        value={typed}
-        onInput={(event) => setTyped(event.currentTarget.value)}
-        onKeyDown={(event) => event.key === "Enter" && join()}
-      />
-      <button type="button" onClick={join}>
-        Join
-      </button>
-      <button type="button" class="quiet" onClick={() => onRoom(generateRoomCode())}>
-        New room
-      </button>
-      {problem && (
-        <p class="together-problem" role="alert">
-          A room code is 4 to 12 letters and digits.
-        </p>
-      )}
-    </div>
+    <p role="alert" class="max-w-[34em] border-l-4 border-picon bg-deep/72 px-4.5 py-3.5">
+      {instruction.map((part) => (typeof part === "string" ? part : <code>{part.command}</code>))}
+    </p>
   );
 }
 
-const READINESS: { metric: Metric; label: string; id: string }[] = [
-  { metric: "control", label: "Trainer", id: "trainer" },
-  { metric: "power", label: "Power", id: "power" },
-  { metric: "heartRate", label: "Heart rate", id: "heart-rate" },
-];
-
-function ProfileStrip({ summary }: { summary: RouteSummary }) {
-  const { points, minM, maxM } = summary.profile;
-  const width = 600;
-  const height = 70;
-  const range = Math.max(maxM - minM, MIN_PROFILE_RANGE_M);
-  const line = points.map(
-    (point) =>
-      `${((point.distanceM / summary.lengthM) * width).toFixed(1)},${(height - 4 - ((point.elevationM - minM) / range) * (height - 12)).toFixed(1)}`,
-  );
-  return (
-    <svg class="route-profile" viewBox={`0 0 ${width} ${height}`} preserveAspectRatio="none" role="img" aria-label="Elevation profile">
-      <polygon points={`0,${height} ${line.join(" ")} ${width},${height}`} />
-      {/* pathLength lets the line draw itself in, whatever its real length. */}
-      <polyline points={line.join(" ")} pathLength={1} />
-    </svg>
-  );
-}
-
-/** The first screen: what you are about to ride, whether your devices are ready, and one way in. */
 /**
- * Footage of each route, recorded from the game, behind the page. Only the chosen route's plays;
- * the others wait, faded out. A still stands in until a video loads, and for riders who have asked
- * their system for less motion.
+ * The first screen. It is read in the order a ride is prepared, and each part answers one
+ * question: where (the world, then the route, down the left), then along the foot of the page
+ * whether the rider is ready (the devices), alone or with others (the room), and the way in.
+ * The keyboard starts on whichever of those is the next thing to do.
  */
-function Backdrop({ routes, chosen }: { routes: RouteSummary[]; chosen: string | null }) {
-  return (
-    <div class="home-backdrop" aria-hidden="true">
-      {routes.map((route) => (
-        <video
-          key={route.id}
-          data-route={route.id}
-          class={route.id === chosen ? "on" : ""}
-          src={`/brand/routes/${route.id}.mp4`}
-          poster={`/brand/routes/${route.id}.jpg`}
-          muted
-          loop
-          playsInline
-          preload={route.id === chosen ? "auto" : "metadata"}
-          ref={(video) => {
-            if (!video) return;
-            const still = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
-            if (route.id === chosen && !still) void video.play?.()?.catch(() => {});
-            else video.pause?.();
-          }}
-        />
-      ))}
-    </div>
-  );
-}
-
 export function HomeScreen({
   link,
+  worlds,
+  world,
+  onChooseWorld,
   routes,
   routeId,
   onChooseRoute,
@@ -148,105 +77,53 @@ export function HomeScreen({
   room,
   onRoom,
 }: HomeScreenProps) {
-  const state = link.state.value;
-  const online = link.status.value === "open";
+  const copy = HOME_COPY;
   const list = Array.isArray(routes) ? routes : [];
   const route = list.find((entry) => entry.id === routeId) ?? list[0] ?? null;
-  const deviceName = (id: string | null | undefined): string | null =>
-    id ? (state?.devices.find((device) => device.id === id)?.name ?? id) : null;
+  const notBuilt = routes instanceof Error;
+
+  const readiness = deviceReadiness(link.status.value, link.state.value);
+  // With the bridge running and nothing to measure power, the devices come first. Riding stays possible.
+  const next = readiness.online && !readiness.canRide ? "devices" : "ride";
+  const rideButton = useRef<HTMLButtonElement>(null);
+  const devicesButton = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    // Enter does the next thing to do, unless the rider has taken the keyboard somewhere else.
+    const focused = document.activeElement;
+    const free = !focused || focused === document.body || focused === rideButton.current || focused === devicesButton.current;
+    if (free) (next === "devices" ? devicesButton : rideButton).current?.focus({ preventScroll: true });
+  }, [next]);
 
   return (
-    <main class="home">
-      <Backdrop routes={list} chosen={route?.id ?? null} />
-      <header class="home-header">
-        <Logo size={44} />
-        <nav class="home-nav" aria-label="Rider and settings">
-          <button type="button" class="quiet" onClick={onProfile}>
-            {profile.name ? `${profile.name}, ${profile.riderKg} kg` : "Set up your profile"}
-          </button>
-          <button type="button" class="quiet" onClick={onSettings}>
-            Settings
-          </button>
+    <main class="relative isolate grid min-h-screen grid-rows-[auto_1fr_auto] overflow-hidden text-base text-paper">
+      <Backdrop world={world} routes={list} chosen={route?.id ?? null} />
+
+      <header class="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 px-gutter pt-8">
+        <Logo size="2.75em" />
+        <nav class="flex flex-wrap items-center justify-end gap-x-5" aria-label={copy.nav.label}>
+          <Button emphasis="quiet" onClick={onProfile}>
+            {profile.name ? copy.nav.profile(profile.name, profile.riderKg) : copy.nav.noProfile}
+          </Button>
+          <Button emphasis="quiet" onClick={onSettings}>
+            {copy.nav.settings}
+          </Button>
         </nav>
       </header>
 
-      <section class="home-route">
-        <p class="home-light" data-testid="island-light">
-          {describeConditions(new Date(), timeOfDay, weather)} on the island
-        </p>
-        <h1 key={route?.id ?? "none"}>{route?.name ?? "The island"}</h1>
-        <p class="home-line" data-testid="route-about" key={`about-${route?.id ?? "none"}`}>
-          {route?.about || BRAND.line}
-        </p>
-        {route && (
-          <>
-            <dl class="route-facts" key={`facts-${route.id}`}>
-              <div>
-                <dd data-testid="route-length">{(route.lengthM / 1000).toFixed(1)} km</dd>
-                <dt>long</dt>
-              </div>
-              <div>
-                <dd data-testid="route-climb">{route.climbM.toFixed(0)} m</dd>
-                <dt>of climbing</dt>
-              </div>
-              <div>
-                {/* A loop ends where it starts, so its average says nothing; its steepest ramp does. */}
-                <dd data-testid="route-grade">{(route.closed ? route.maxGradePct : route.averageGradePct).toFixed(1)}%</dd>
-                <dt>{route.closed ? "at the steepest" : "on average"}</dt>
-              </div>
-            </dl>
-            <ProfileStrip summary={route} key={`profile-${route.id}`} />
-          </>
-        )}
-        {list.length > 1 && (
-          <div class="route-choice" role="radiogroup" aria-label="Route">
-            {list.map((entry) => (
-              <button
-                key={entry.id}
-                type="button"
-                role="radio"
-                aria-checked={entry.id === route?.id}
-                onClick={() => onChooseRoute(entry.id)}
-              >
-                <b>{entry.name}</b>
-                <span>
-                  {(entry.lengthM / 1000).toFixed(1)} km, {entry.closed ? "a loop by the sea" : `${entry.climbM.toFixed(0)} m up`}
-                </span>
-              </button>
-            ))}
-          </div>
-        )}
-        {routes instanceof Error && (
-          <p class="home-problem" role="alert">
-            The world has not been built on this computer. Run <code>pnpm assets:fetch</code> and{" "}
-            <code>pnpm world:build</code>, then reload.
-          </p>
-        )}
-        <Together room={room} onRoom={onRoom} />
-        <div class="home-actions">
-          <button type="button" class="cta" disabled={routes instanceof Error} onClick={onRide}>
-            Start riding
-          </button>
-          <button type="button" class="quiet" onClick={onDevices} disabled={!online}>
-            Set up devices
-          </button>
-        </div>
+      <section aria-label={copy.where.label} class="grid content-end justify-items-start gap-5 px-gutter pt-6 pb-7">
+        <WorldPicker worlds={worlds} world={world} onChoose={onChooseWorld} titled={!route} conditions={describeConditions(new Date(), timeOfDay, weather)} />
+        <RouteHero title={route?.name ?? world.name} about={route?.about || BRAND.line} route={route} />
+        {route && <RoutePicker routes={list} chosen={route} onChoose={onChooseRoute} />}
+        {notBuilt && <Problem instruction={copy.where.notBuilt} />}
       </section>
 
-      <aside class="home-ready" aria-label="Devices">
-        {READINESS.filter(
-          // A trainer measures power itself. A power row is shown only for a separate power meter in use.
-          ({ metric }) => metric !== "power" || (online && !!state?.sources.power && state.sources.power !== state.sources.control),
-        ).map(({ metric, label, id }) => {
-          const name = online ? deviceName(state?.sources[metric]) : null;
-          return (
-            <p key={id} class={name ? "ready on" : "ready"} data-testid={`ready-${id}`}>
-              <span>{label}</span>
-              <b>{name ?? (online ? "Not connected" : "Bridge not running")}</b>
-            </p>
-          );
-        })}
-      </aside>
+      <div class="grid items-center gap-x-12 gap-y-5 border-t border-line bg-deep/55 px-gutter py-5 backdrop-blur-xl backdrop-saturate-150 md:grid-cols-2 xl:grid-cols-[auto_auto_1fr]">
+        <Devices readiness={readiness} next={next === "devices"} onSetUp={onDevices} buttonRef={devicesButton} />
+        <Together room={room} onRoom={onRoom} />
+        <Button emphasis={next === "ride" ? "main" : "plain"} size="large" disabled={notBuilt} onClick={onRide} buttonRef={rideButton} class="md:col-span-2 xl:col-span-1 xl:justify-self-end">
+          {copy.start}
+        </Button>
+      </div>
     </main>
   );
 }

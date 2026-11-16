@@ -3,7 +3,9 @@ import { afterEach, describe, expect, it } from "vitest";
 import { summariseRoute } from "../ride/profile";
 import { createRoute } from "../ride/route";
 import type { Device } from "../trainer/link";
+import { WORLDS } from "../world/worlds";
 import { App } from "./App";
+import { fixtureWorlds } from "./home/testing/fixtureWorlds";
 import { createFakeLink, emptyState } from "./testing/fakeLink";
 
 afterEach(cleanup);
@@ -98,11 +100,39 @@ describe("start screen", () => {
   it("plays footage of the chosen route behind the page, and only of that one", async () => {
     render(<App link={createFakeLink(paired)} loadSummaries={loadSummaries} />);
     await settle();
-    const showing = (): string[] =>
-      [...document.querySelectorAll<HTMLElement>(".home-backdrop video")].filter((video) => video.classList.contains("on")).map((video) => video.dataset.route ?? "");
+    const clips = (): HTMLVideoElement[] => [...screen.getByTestId("backdrop").querySelectorAll("video")];
+    const showing = (): string[] => clips().filter((clip) => clip.dataset.showing === "true").map((clip) => clip.dataset.route ?? "");
+    expect(clips().map((clip) => [clip.getAttribute("src"), clip.getAttribute("poster")])).toEqual([
+      ["/brand/routes/loop.mp4", "/brand/routes/loop.jpg"],
+      ["/brand/routes/climb.mp4", "/brand/routes/climb.jpg"],
+    ]);
     expect(showing()).toEqual(["loop"]);
     fireEvent.click(screen.getByRole("radio", { name: /Volcano climb/ }));
     expect(showing()).toEqual(["climb"]);
+  });
+
+  it("keeps the footage out of the way of those who cannot see it", async () => {
+    render(<App link={createFakeLink(paired)} loadSummaries={loadSummaries} />);
+    await settle();
+    expect(screen.getByTestId("backdrop").getAttribute("aria-hidden")).toBe("true");
+  });
+
+  it("says of every route how long it is and how much it climbs, so they can be told apart before choosing", async () => {
+    render(<App link={createFakeLink(paired)} loadSummaries={loadSummaries} />);
+    await settle();
+    expect(screen.getAllByRole("radio").map((choice) => choice.textContent)).toEqual(["Coastal loop2.0 km loop, 0 m up", "Volcano climb1.0 km, 64 m up"]);
+    // Each is drawn as its own height along the way; the words beside the drawing already name it.
+    expect(screen.getAllByTestId("route-profile")).toHaveLength(2);
+    expect(screen.queryByRole("img", { name: "Elevation profile" })).toBeNull();
+  });
+
+  it("moves between routes on the arrow keys", async () => {
+    render(<App link={createFakeLink(paired)} loadSummaries={loadSummaries} />);
+    await settle();
+    screen.getByRole("radio", { name: /Coastal loop/ }).focus();
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: "ArrowRight" });
+    expect(screen.getByRole("heading", { name: "Volcano climb" })).toBeTruthy();
+    expect(document.activeElement).toBe(screen.getByRole("radio", { name: /Volcano climb/ }));
   });
 
   it("rides the route that was chosen", async () => {
@@ -174,6 +204,188 @@ describe("start screen", () => {
     fireEvent.click(screen.getByRole("button", { name: "Back" }));
     fireEvent.click(screen.getByRole("button", { name: "Start riding" }));
     expect(screen.getByText("stub ride")).toBeTruthy();
+  });
+
+  describe("the world", () => {
+    it("names the world and the place it is modelled on", async () => {
+      render(<App link={createFakeLink(paired)} loadSummaries={loadSummaries} />);
+      await settle();
+      expect(screen.getByTestId("world-name").textContent).toBe("Cinza");
+      expect(screen.getByTestId("world-about").textContent).toBe("An island that is one volcano. Modelled on Fogo, Cape Verde.");
+    });
+
+    it("offers no choice of world while there is only one", async () => {
+      render(<App link={createFakeLink(paired)} loadSummaries={loadSummaries} />);
+      await settle();
+      expect(screen.queryByRole("radiogroup", { name: "World" })).toBeNull();
+      expect(screen.getByRole("radiogroup", { name: "Route" })).toBeTruthy();
+    });
+
+    it("carries the world's name as the title until its routes are known", async () => {
+      render(<App link={createFakeLink(paired)} loadSummaries={() => new Promise(() => {})} />);
+      await settle();
+      expect(screen.getByRole("heading", { name: "Cinza" })).toBeTruthy();
+      expect(screen.getByTestId("world-about").textContent).toContain("Modelled on Fogo, Cape Verde.");
+      // Said once, not twice.
+      expect(screen.queryByTestId("world-name")).toBeNull();
+    });
+
+    it("offers no choice of route in a world with a single route, and still draws its profile", async () => {
+      const climbOnly = (await loadSummaries()).slice(1);
+      render(<App link={createFakeLink(paired)} loadSummaries={() => Promise.resolve(climbOnly)} />);
+      await settle();
+      expect(screen.queryByRole("radiogroup", { name: "Route" })).toBeNull();
+      expect(screen.getByRole("heading", { name: "Volcano climb" })).toBeTruthy();
+      expect(screen.getAllByRole("img", { name: "Elevation profile" })).toHaveLength(1);
+    });
+  });
+
+  describe("with several worlds", () => {
+    /** The test's own island, then the worlds that do not exist. */
+    const worlds = fixtureWorlds({ ...WORLDS[0], loadRoutes: loadSummaries });
+    const Ride = ({ routeId }: { routeId?: string | null }) => <p>riding {routeId}</p>;
+    async function open() {
+      render(<App link={createFakeLink(paired)} worlds={worlds} Ride={Ride} />);
+      await settle();
+    }
+    const world = (name: string): HTMLElement => screen.getByRole("radio", { name });
+    const routeNames = (): string[] => [...screen.getByRole("radiogroup", { name: "Route" }).querySelectorAll("b")].map((name) => name.textContent ?? "");
+
+    it("offers each by name, the first chosen", async () => {
+      await open();
+      const choices = [...screen.getByRole("radiogroup", { name: "World" }).querySelectorAll('[role="radio"]')];
+      expect(choices.map((choice) => [choice.textContent, choice.getAttribute("aria-checked")])).toEqual([
+        ["Cinza", "true"],
+        ["Croda", "false"],
+        ["Skodde", "false"],
+      ]);
+      expect(routeNames()).toEqual(["Coastal loop", "Volcano climb"]);
+    });
+
+    it("shows the chosen world's routes, its first to begin with, and says where it is", async () => {
+      await open();
+      fireEvent.click(world("Croda"));
+      await settle();
+      expect(world("Croda").getAttribute("aria-checked")).toBe("true");
+      expect(routeNames()).toEqual(["Val Scura", "Passo Alto", "Lago round", "Tre Cime road"]);
+      expect(screen.getByRole("heading", { name: "Val Scura" })).toBeTruthy();
+      expect(screen.getByTestId("world-about").textContent).toContain("Modelled on the Dolomites, Italy.");
+      expect(screen.getByTestId("island-light").textContent).toMatch(/ in the mountains$/);
+    });
+
+    it("carries the new world's name as the title while its routes are being read", async () => {
+      await open();
+      fireEvent.click(world("Croda"));
+      expect(screen.getByRole("heading", { name: "Croda" })).toBeTruthy();
+      await settle();
+      expect(screen.queryByRole("heading", { name: "Croda" })).toBeNull();
+    });
+
+    it("does not carry a route over from one world to the next", async () => {
+      await open();
+      fireEvent.click(screen.getByRole("radio", { name: /Volcano climb/ }));
+      fireEvent.click(world("Croda"));
+      await settle();
+      // Croda has a route with the same id as the one just chosen; its first is shown all the same.
+      expect(screen.getByRole("heading", { name: "Val Scura" })).toBeTruthy();
+      fireEvent.click(world("Cinza"));
+      await settle();
+      expect(screen.getByRole("heading", { name: "Coastal loop" })).toBeTruthy();
+    });
+
+    it("rides the route chosen in the world chosen", async () => {
+      await open();
+      fireEvent.click(world("Croda"));
+      await settle();
+      fireEvent.click(screen.getByRole("radio", { name: /Lago round/ }));
+      fireEvent.click(screen.getByRole("button", { name: "Start riding" }));
+      expect(screen.getByText("riding lago")).toBeTruthy();
+    });
+
+    it("moves between worlds on the arrow keys", async () => {
+      await open();
+      world("Cinza").focus();
+      fireEvent.keyDown(world("Cinza"), { key: "ArrowLeft" });
+      await settle();
+      expect(world("Skodde").getAttribute("aria-checked")).toBe("true");
+      expect(document.activeElement).toBe(world("Skodde"));
+      // One route there: nothing to choose between.
+      expect(screen.queryByRole("radiogroup", { name: "Route" })).toBeNull();
+      expect(screen.getByRole("heading", { name: "Fjord road" })).toBeTruthy();
+    });
+
+    it("says so of one world that is not built, and still offers the others", async () => {
+      const broken = fixtureWorlds({ ...WORLDS[0], loadRoutes: missing });
+      render(<App link={createFakeLink(paired)} worlds={broken} />);
+      await settle();
+      expect(screen.getByRole("alert").textContent).toContain("pnpm world:build");
+      expect((screen.getByRole("button", { name: "Start riding" }) as HTMLButtonElement).disabled).toBe(true);
+      fireEvent.click(world("Skodde"));
+      await settle();
+      expect(screen.queryByRole("alert")).toBeNull();
+      expect((screen.getByRole("button", { name: "Start riding" }) as HTMLButtonElement).disabled).toBe(false);
+    });
+  });
+
+  describe("the next thing to do", () => {
+    const focused = (): string => document.activeElement?.textContent ?? "";
+
+    it("is to start riding, once something measures the rider's power: Enter does it", async () => {
+      render(<App link={createFakeLink(paired)} loadSummaries={loadSummaries} />);
+      await settle();
+      expect(focused()).toBe("Start riding");
+      expect(screen.getByRole("button", { name: "Start riding" }).dataset.emphasis).toBe("main");
+      expect(screen.getByRole("button", { name: "Set up devices" }).dataset.emphasis).toBe("quiet");
+    });
+
+    it("is to set up devices while there is no trainer, and riding stays possible", async () => {
+      render(<App link={createFakeLink()} loadSummaries={loadSummaries} />);
+      await settle();
+      expect(focused()).toBe("Set up devices");
+      expect(screen.getByRole("button", { name: "Set up devices" }).dataset.emphasis).toBe("main");
+      const start = screen.getByRole("button", { name: "Start riding" }) as HTMLButtonElement;
+      expect(start.dataset.emphasis).toBe("plain");
+      expect(start.disabled).toBe(false);
+    });
+
+    it("becomes starting to ride the moment the trainer connects", async () => {
+      const link = createFakeLink();
+      render(<App link={link} loadSummaries={loadSummaries} />);
+      await settle();
+      expect(focused()).toBe("Set up devices");
+      await act(async () => link.push(paired));
+      expect(focused()).toBe("Start riding");
+    });
+
+    it("does not take the keyboard away from a rider who is typing a room code", async () => {
+      const link = createFakeLink();
+      render(<App link={link} loadSummaries={loadSummaries} />);
+      await settle();
+      const field = screen.getByRole("textbox", { name: "Room code" });
+      field.focus();
+      await act(async () => link.push(paired));
+      expect(document.activeElement).toBe(field);
+    });
+
+    it("is to start riding while the bridge is not running: there are no devices to set up", async () => {
+      const link = createFakeLink();
+      link.setStatus("closed");
+      render(<App link={link} loadSummaries={loadSummaries} />);
+      await settle();
+      expect(focused()).toBe("Start riding");
+      expect((screen.getByRole("button", { name: "Set up devices" }) as HTMLButtonElement).disabled).toBe(true);
+      expect(screen.getByTestId("ready-hint").textContent).toBe("Rivid reaches your trainer through its bridge, which is not running yet.");
+    });
+
+    it("says what riding without a trainer means", async () => {
+      render(<App link={createFakeLink()} loadSummaries={loadSummaries} />);
+      await settle();
+      expect(screen.getByTestId("ready-hint").textContent).toBe("Without a trainer the bike stands still.");
+      cleanup();
+      render(<App link={createFakeLink(paired)} loadSummaries={loadSummaries} />);
+      await settle();
+      expect(screen.queryByTestId("ready-hint")).toBeNull();
+    });
   });
 
   describe("a ride that starts before the routes' facts have arrived", () => {

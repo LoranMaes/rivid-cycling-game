@@ -3,7 +3,7 @@ import { createWsTrainerLink } from "./trainer/wsLink";
 import { App } from "./ui/App";
 import { createWeatherSource } from "./world/weather";
 import "@fontsource-variable/archivo/wdth.css";
-import "./ui/styles.css";
+import "./ui/tailwind.css";
 import { chooseRelay } from "./multiplayer/config";
 
 // The bridge listens on this machine only. Override the address with ?bridge=ws://host:port.
@@ -25,5 +25,7 @@ if (preview) {
 } else {
   const params = new URLSearchParams(location.search);
   const start = params.has("ride") ? "ride" : params.has("devices") ? "devices" : "home";
-  render(<App link={link} start={start} startAtM={Number(params.get("s")) || 0} routeId={params.get("route")} relayUrl={chooseRelay(params.get("relay"), { configured: import.meta.env.VITE_RELAY_URL as string | undefined, dev: import.meta.env.DEV })} room={params.get("room")} weatherSource={createWeatherSource()} />, root);
+  // In development only, /?worlds=fixture adds worlds that do not exist, to see the start screen hold several.
+  const worlds = import.meta.env.DEV && params.get("worlds") === "fixture" ? (await import("./ui/home/testing/fixtureWorlds")).fixtureWorlds() : undefined;
+  render(<App link={link} start={start} startAtM={Number(params.get("s")) || 0} routeId={params.get("route")} relayUrl={chooseRelay(params.get("relay"), { configured: import.meta.env.VITE_RELAY_URL as string | undefined, dev: import.meta.env.DEV })} room={params.get("room")} weatherSource={createWeatherSource()} {...(worlds ? { worlds } : {})} />, root);
 }

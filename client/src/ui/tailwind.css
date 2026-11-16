@@ -1,0 +1,134 @@
+/*
+  Tailwind, beside the stylesheet the older screens are written in.
+
+  Three layers, weakest first. Rivid's look (styles.css: the colours, the type, and every screen
+  not yet moved over) is the base, untouched and in one layer, so those screens are exactly what
+  they were. Utilities come last, so a class in the markup always wins over the base. Tailwind's
+  own reset is left out: the base already says what a bare element looks like.
+
+  Utilities are made only for the files named below. A screen joins by being added to the list.
+*/
+@layer theme, base, utilities;
+@import "tailwindcss/theme.css" layer(theme);
+@import "./styles.css" layer(base);
+@import "tailwindcss/utilities.css" layer(utilities) source(none);
+@source "./HomeScreen.tsx";
+@source "./home";
+
+/*
+  The size of everything built with Tailwind. It is 1rem in a window 1080 high, a little less in
+  a small one, and it grows with a large one: a television across the room is read as easily as a
+  laptop on the handlebars. Space and type are both multiples of it, so a screen keeps its
+  proportions as it grows.
+*/
+@layer base {
+  :root {
+    --fluid: clamp(0.9375rem, min(1.48vh, 0.84vw), 2rem);
+  }
+}
+
+/* Rivid's colours, as Tailwind's. They are defined once, at the top of styles.css. */
+@theme inline {
+  --color-*: initial;
+  --color-deep: var(--deep);
+  --color-deep-2: var(--deep-2);
+  --color-basalt: var(--basalt);
+  --color-paper: var(--paper);
+  --color-paper-dim: var(--paper-dim);
+  --color-sulphur: var(--sulphur);
+  --color-sulphur-lit: color-mix(in srgb, var(--sulphur) 78%, white);
+  --color-picon: var(--picon);
+  --color-glass: var(--glass);
+  --color-line: var(--line);
+}
+
+@theme {
+  --font-*: initial;
+  --font-sans: "Archivo Variable", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: ui-monospace, "SF Mono", Menlo, monospace;
+
+  /* One step of space is a quarter of the fluid size: p-4 is one whole. */
+  --spacing: calc(var(--fluid) / 4);
+  /* The page's margin: wider in a wide window. */
+  --spacing-gutter: clamp(1.25rem, 4.5vw, 6rem);
+
+  /* Type. Sentences at normal width; names and numbers wide and heavy (font-wide). */
+  --text-*: initial;
+  --text-sm: calc(var(--fluid) * 0.9375);
+  --text-sm--line-height: 1.4;
+  --text-base: calc(var(--fluid) * 1.0625);
+  --text-base--line-height: 1.45;
+  --text-lg: calc(var(--fluid) * 1.25);
+  --text-lg--line-height: 1.4;
+  --text-xl: calc(var(--fluid) * 1.5);
+  --text-xl--line-height: 1.15;
+  --text-2xl: calc(var(--fluid) * 2);
+  --text-2xl--line-height: 1.05;
+  --text-3xl: calc(var(--fluid) * 2.625);
+  --text-3xl--line-height: 1.05;
+  /* The name of the route, as large as the window allows in either direction. */
+  --text-display: clamp(3rem, min(12.5vh, 8.4vw), 13rem);
+  --text-display--line-height: 0.92;
+
+  --tracking-display: -0.035em;
+  --tracking-code: 0.08em;
+
+  --ease-settle: cubic-bezier(0.2, 0.8, 0.2, 1);
+
+  /* A title arriving: it closes up and settles. */
+  --animate-settle: settle 0.7s var(--ease-settle) both;
+  /* A line drawing itself from its start to its end. */
+  --animate-draw: draw 1.1s 0.1s cubic-bezier(0.4, 0, 0.2, 1) both;
+  /* A point of light, alive: a ring leaves it and fades. It takes its colour from the text colour. */
+  --animate-breathe: breathe 4.5s ease-out infinite;
+
+  @keyframes settle {
+    from {
+      opacity: 0;
+      transform: translateY(0.1em);
+      letter-spacing: -0.06em;
+    }
+  }
+  @keyframes draw {
+    from {
+      clip-path: inset(-20% 100% -20% 0);
+    }
+    to {
+      clip-path: inset(-20% 0 -20% 0);
+    }
+  }
+  @keyframes breathe {
+    from {
+      box-shadow: 0 0 0 0 color-mix(in srgb, currentColor 55%, transparent);
+    }
+    50%,
+    to {
+      box-shadow: 0 0 0 0.45em transparent;
+    }
+  }
+}
+
+/* A window with height to spare: there a long title may stand on two lines and leave the road in view. */
+@custom-variant tall (@media (min-height: 54rem));
+
+/* Archivo at its widest cut: the names and the numbers a rider reads from the saddle. */
+@utility font-wide {
+  font-variation-settings: var(--wide);
+}
+
+/* The brand's still picture, for when there is no footage to show. */
+@utility bg-hero {
+  background-image: image-set(url("/brand/hero-1920.jpg") 1x, url("/brand/hero.jpg") 2x);
+}
+
+/*
+  Over footage: darkness where the words are, and none where the road is. From the left for the
+  title, from the foot for the row of routes (which may reach right across), a little at the top
+  for the name and the settings.
+*/
+@utility bg-scrim {
+  background-image:
+    linear-gradient(100deg, --alpha(var(--deep) / 90%) 0%, --alpha(var(--deep) / 62%) 36%, --alpha(var(--deep) / 0%) 66%),
+    linear-gradient(0deg, --alpha(var(--deep) / 86%) 0%, --alpha(var(--deep) / 60%) 20%, --alpha(var(--deep) / 0%) 46%),
+    linear-gradient(180deg, --alpha(var(--deep) / 45%) 0%, --alpha(var(--deep) / 0%) 18%);
+}

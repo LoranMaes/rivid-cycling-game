@@ -6,7 +6,7 @@ import { CLEAR_SKY, WEATHER_PRESETS, type WeatherSource } from "../world/weather
 import { createLocalProfileStore, type Profile, type ProfileStore } from "../profile/profile";
 import type { RouteSummary } from "../ride/profile";
 import type { LinkStatus, TrainerLink } from "../trainer/link";
-import { loadRouteSummaries } from "../world/loadRouteSummary";
+import { findWorld, type World, type Worlds, WORLDS } from "../world/worlds";
 import { createLocalSettingsStore, type Settings, type SettingsStore } from "../settings/settings";
 import { DevicesScreen } from "./DevicesScreen";
 import { DisplayScreen } from "./DisplayScreen";
@@ -35,8 +35,10 @@ export interface AppProps {
   startAtM?: number;
   /** The route to ride (?route=id). The rider can choose another on the start screen. */
   routeId?: string | null;
-  /** Reads the routes' facts for the start screen. Replaceable for tests. */
-  loadSummaries?: () => Promise<RouteSummary[]>;
+  /** The worlds there are to ride in; the first is where a rider starts. */
+  worlds?: Worlds;
+  /** Reads a world's routes' facts for the start screen. Replaceable for tests. */
+  loadSummaries?: (world: World) => Promise<RouteSummary[]>;
   /** Where the rider's profile is kept. */
   profileStore?: ProfileStore;
   /** Where the display settings are kept. */
@@ -53,6 +55,7 @@ export interface AppProps {
 
 const defaultProfileStore = createLocalProfileStore();
 const defaultSettingsStore = createLocalSettingsStore();
+const loadWorldsOwnRoutes = (world: World): Promise<RouteSummary[]> => world.loadRoutes();
 export { DEFAULT_RELAY_URL };
 
 export function App({
@@ -61,7 +64,8 @@ export function App({
   Ride = RideView,
   startAtM = 0,
   routeId: firstRouteId = null,
-  loadSummaries = loadRouteSummaries,
+  worlds = WORLDS,
+  loadSummaries = loadWorldsOwnRoutes,
   profileStore = defaultProfileStore,
   settingsStore = defaultSettingsStore,
   relayUrl = DEFAULT_RELAY_URL,
@@ -86,8 +90,17 @@ export function App({
     setScreen(finished ? "summary" : "home");
   }, []);
   const [overlayOpen, setOverlayOpen] = useState(false);
-  const [routes, setRoutes] = useState<RouteSummary[] | Error | null>(null);
+  const [worldId, setWorldId] = useState<string | null>(null);
+  const world = findWorld(worlds, worldId);
+  /** Each world's routes, once read: an Error for a world that has not been built. */
+  const [routesByWorld, setRoutesByWorld] = useState<Record<string, RouteSummary[] | Error>>({});
+  const routes = routesByWorld[world.id] ?? null;
   const [routeId, setRouteId] = useState<string | null>(firstRouteId);
+  /** Another world has other routes: the choice of route starts again at that world's first. */
+  const chooseWorld = (id: string): void => {
+    setWorldId(id);
+    setRouteId(null);
+  };
   /** The route to ride: the one chosen if the world has it, otherwise the world's first. */
   const known = Array.isArray(routes) ? routes : [];
   const ridingId = known.find((route) => route.id === routeId)?.id ?? known[0]?.id ?? routeId;
@@ -105,14 +118,14 @@ export function App({
 
   useEffect(() => {
     let current = true;
-    loadSummaries().then(
-      (loaded) => current && setRoutes(loaded),
-      (error: unknown) => current && setRoutes(error instanceof Error ? error : new Error(String(error))),
-    );
+    const keep = (found: RouteSummary[] | Error): void => {
+      if (current) setRoutesByWorld((known) => ({ ...known, [world.id]: found }));
+    };
+    loadSummaries(world).then(keep, (error: unknown) => keep(error instanceof Error ? error : new Error(String(error))));
     return () => {
       current = false;
     };
-  }, [loadSummaries]);
+  }, [world, loadSummaries]);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent): void => {
@@ -162,6 +175,9 @@ export function App({
       {showing === "home" && (
         <HomeScreen
           link={link}
+          worlds={worlds}
+          world={world}
+          onChooseWorld={chooseWorld}
           routes={routes}
           routeId={ridingId}
           onChooseRoute={setRouteId}
