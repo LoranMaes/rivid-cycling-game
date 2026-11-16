@@ -43,6 +43,12 @@ third round" below), except for the plants, which came after it.
 
 Nobody has ridden any of this on a real trainer, and nobody has listened to the sound.
 
+- **Sound going quiet (fixed 2026-11-16):** a ride nobody pedals is paused from its first frame,
+  and pausing closed a gate over every effect, the sea, wind and birds included, so without a
+  trainer there was a blip and then only faint music. Paused, the bike is now silent and the island
+  is not. Found with the sound's own record: while riding, `copy(JSON.stringify(rividSound()))` in
+  the browser's console gives the audio's state and the loudness of output, effects and music four
+  times a second for the last two minutes, and any failure inside the sound.
 - **Sound:** tuned by measurement only (levels, spectra, no clipping). Whether the chain sounds
   like a chain and the music is pleasant needs ears. Wind direction is ignored.
 - **Night and weather:** one flat cloud layer, which at midday reads as painted on a ceiling. Rain

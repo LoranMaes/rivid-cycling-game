@@ -1,3 +1,4 @@
+import type { RideSoundState } from "./types";
 // From the ride to the sound: how loud, how bright and how fast each sound is for a given speed,
 // cadence, effort and place.
 //
@@ -206,4 +207,13 @@ export function padCutoffHz(intensity: number, night: number): number {
 export function volumeToGain(volume: number): number {
   const v = clamp01(volume);
   return v * v;
+}
+
+/**
+ * A paused ride as the sound hears it: the same place, with a bike that does not move and legs
+ * that do not turn. Paused covers a rider who has not started pedalling yet and one who has the
+ * menu open at speed; either way the sea, the wind and the birds go on, and only the bike is quiet.
+ */
+export function standingStill(state: RideSoundState): RideSoundState {
+  return { ...state, speedMps: 0, cadenceRpm: 0, powerW: 0 };
 }

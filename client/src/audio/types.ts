@@ -42,6 +42,39 @@ export interface RideAudio {
   setVolumes(volumes: Volumes): void;
   /** Fades out and releases everything. `start` begins again from nothing. */
   stop(): void;
+  /** What the sound is doing and has been doing, for finding out why it went quiet. `null` when there is no sound. */
+  report(): SoundReport | null;
+}
+
+/** One look at the sound, taken four times a second while a record is kept. */
+export interface SoundSample {
+  /** The wall clock, in milliseconds. */
+  atMs: number;
+  /** The browser's word for its audio: "running", "suspended", "interrupted" or "closed". */
+  state: string;
+  /** The audio's own clock, in seconds. It stands still when the browser has stopped the sound. */
+  clockS: number;
+  /** Loudness (root mean square, 0 to 1) of what goes to the loudspeakers, and of the effects and the music before the master volume. */
+  out: number;
+  effects: number;
+  music: number;
+  /** Milliseconds since the ride last fed the sound. Long means the frames stopped, and the effects fade. */
+  sinceUpdateMs: number;
+  /** Whether the ride was paused at the last feeding: paused, the effects are silent by design. */
+  paused: boolean;
+}
+
+export interface SoundReport {
+  state: string;
+  sampleRate: number;
+  /** Seconds between the sound being made and being heard, where the browser says. */
+  baseLatencyS: number | null;
+  outputLatencyS: number | null;
+  volumes: Volumes;
+  /** Failures inside the sound, each once. They are kept away from the ride. */
+  errors: string[];
+  /** The last two minutes, oldest first. Empty unless `diagnose` was asked for. */
+  samples: SoundSample[];
 }
 
 /** Where the sound comes out. The game uses the browser's; tests and offline renders bring their own. */
@@ -55,4 +88,6 @@ export interface RideAudioOptions {
   seed?: number;
   /** The power the rider can hold for an hour, from their profile: the music's intensity is judged against it. Default 200. */
   ftpW?: number;
+  /** Keeps a record of the sound's state and loudness (`report().samples`). Costs three small meters and a timer. */
+  diagnose?: boolean;
 }

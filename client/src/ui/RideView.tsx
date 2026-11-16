@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "preact/hooks";
-import { createRideAudio, type RideAudio, type RideSoundState } from "../audio";
+import { createRideAudio, type RideAudio, type RideSoundState, type SoundReport } from "../audio";
 import { Logo } from "../brand/Logo";
 import { iceServersFrom } from "../multiplayer/config";
 import { type GroupChoice, type PlacedRider, placeRiders, riderColour, roadNamed } from "../multiplayer/group";
@@ -149,7 +149,17 @@ const NAMELESS = "Rider";
 
 /** The game's own sound, where the browser can make any. */
 const browserAudio = (options: { ftpW: number }): RideAudio | null =>
-  typeof AudioContext === "undefined" ? null : createRideAudio(undefined, options);
+  typeof AudioContext === "undefined" ? null : createRideAudio(undefined, { ...options, diagnose: true });
+
+declare global {
+  interface Window {
+    /**
+     * While riding: what the sound is doing and has been doing for the last two minutes. For when
+     * it goes quiet and nobody knows why: `copy(JSON.stringify(rividSound()))` in the console.
+     */
+    rividSound?: () => SoundReport | null;
+  }
+}
 
 /** Height above the sea at which the surf can no longer be heard, and the height of the crater rim. */
 const SEA_HEARD_TO_M = 170;
@@ -358,6 +368,10 @@ export function RideView({
         cleanups.push(() => window.removeEventListener(event, wake));
       }
       cleanups.push(() => audio?.stop());
+      if (audio) {
+        window.rividSound = () => audio.report();
+        cleanups.push(() => delete window.rividSound);
+      }
       const sound: RideSoundState & { altitude: number } = {
         speedMps: 0, cadenceRpm: null, powerW: null, gradePct: 0, paused: true,
         coast: 1, rain: 0, windMps: 3, night: 0, altitude: 0, event: null,

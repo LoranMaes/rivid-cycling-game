@@ -21,6 +21,7 @@ import {
   rainHissLevel,
   seaLevel,
   smoothstep,
+  standingStill,
   strokeDepth,
   strokeHz,
   tyreCentreHz,
@@ -228,5 +229,14 @@ describe("music", () => {
     expect(volumeToGain(2)).toBe(1);
     expect(volumeToGain(-1)).toBe(0);
     expect(volumeToGain(0.5)).toBeCloseTo(0.25);
+  });
+});
+
+describe("standingStill", () => {
+  it("is the same place with a bike that does not move and legs that do not turn", () => {
+    const riding = { speedMps: 11, cadenceRpm: 92, powerW: 240, gradePct: 3, paused: true, coast: 0.7, rain: 0.4, windMps: 6, night: 1, altitude: 0.2, event: null };
+    expect(standingStill(riding)).toEqual({ ...riding, speedMps: 0, cadenceRpm: 0, powerW: 0 });
+    // The reading given is left as it was.
+    expect(riding.speedMps).toBe(11);
   });
 });

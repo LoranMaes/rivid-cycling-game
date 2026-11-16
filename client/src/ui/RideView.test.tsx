@@ -400,6 +400,7 @@ describe("sound", () => {
       },
       update: (state) => void heard.states.push({ ...state }),
       setVolumes: (volumes) => void heard.volumes.push({ ...volumes }),
+      report: () => ({ state: "running", sampleRate: 48000, baseLatencyS: null, outputLatencyS: null, volumes: heard.volumes.at(-1) ?? { master: 0, music: 0, effects: 0 }, errors: [], samples: [] }),
       stop: () => void (heard.stopped += 1),
     };
     return { heard, createAudio: () => audio };
@@ -450,6 +451,19 @@ describe("sound", () => {
     fireEvent.click(screen.getByRole("button", { name: "Carry on" }));
     pass(2);
     expect(heard.states.at(-1)?.paused).toBe(false);
+  });
+
+  it("lets the sound's own record be read from the browser's console while riding, and not after", async () => {
+    const { createAudio } = recorder();
+    const view = render(<RideView link={link} onExit={onExit} profile={DEFAULT_PROFILE} settings={DEFAULT_SETTINGS} createAudio={createAudio} />);
+    await settle();
+    await act(async () => world.finishLoading?.(island()));
+    await settle();
+    pass(1);
+    expect(window.rividSound?.()).toMatchObject({ state: "running", sampleRate: 48000, volumes: DEFAULT_SETTINGS.volumes });
+    view.unmount();
+    pass(0.1);
+    expect(window.rividSound).toBeUndefined();
   });
 
   it("rides in silence where there is no sound to be had", async () => {
@@ -652,7 +666,7 @@ describe("the moment on the island", () => {
 
   async function ridingUnder(settings = DEFAULT_SETTINGS) {
     const heard: RideSoundState[] = [];
-    const audio: RideAudio = { start: () => Promise.resolve(), update: (state) => void heard.push({ ...state }), setVolumes() {}, stop() {} };
+    const audio: RideAudio = { start: () => Promise.resolve(), update: (state) => void heard.push({ ...state }), setVolumes() {}, stop() {}, report: () => null };
     render(<RideView link={link} onExit={onExit} profile={DEFAULT_PROFILE} settings={settings} weatherSource={source} createAudio={() => audio} />);
     await settle();
     await act(async () => world.finishLoading?.(island()));

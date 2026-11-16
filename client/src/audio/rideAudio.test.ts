@@ -143,17 +143,30 @@ describe("createRideAudio", () => {
     expect(volume("effects").params.gain!.value).toBe(0);
   });
 
-  it("silences the effects when the ride is paused, and brings them back", async () => {
+  it("keeps the sound of the place when the ride is paused: nothing is closed over the effects", async () => {
+    // A rider who is not pedalling is paused, from the very first frame. The sea, the wind and
+    // the birds are still there; a gate over all the effects left such a rider in silence.
     const { audio, ride, volume } = setUp();
     await audio.start();
-    const gate = volume("effects").inputs.find((node) => node.kind === "gain" && node.params.gain!.events.some((event) => event.kind === "cancel"))!.inputs[0]!;
-    ride(RIDING, 2);
-    expect(gate.params.gain!.heading).toBe(1);
-    ride({ ...RIDING, paused: true }, 2);
-    expect(gate.params.gain!.heading).toBe(0);
-    expect(gate.params.gain!.events.at(-1)!.kind).toBe("target");
-    ride(RIDING, 2);
-    expect(gate.params.gain!.heading).toBe(1);
+    const watchdog = volume("effects").inputs.find((node) => node.kind === "gain" && node.params.gain!.events.some((event) => event.kind === "cancel"))!;
+    ride({ ...RIDING, paused: true }, 6);
+    // Either the voices reach the watchdog one by one, or whatever gathers them first is open.
+    const gathered = watchdog.inputs.length === 1 ? watchdog.inputs[0]! : null;
+    expect(gathered === null || gathered.kind !== "gain" || gathered.params.gain!.heading !== 0).toBe(true);
+  });
+
+  it("hears a paused ride as a bike standing still, whatever speed it was frozen at", async () => {
+    const record = async (state: RideSoundState): Promise<string> => {
+      const { fake, audio, ride } = setUp(5);
+      await audio.start();
+      ride(state, 20);
+      return JSON.stringify(fake.nodes.map((node) => [node.kind, node.startedAtS, Object.values(node.params).map((param) => [param.value, param.events])]));
+    };
+    const frozenAtSpeed = await record({ ...RIDING, paused: true });
+    const standing = await record({ ...RIDING, speedMps: 0, cadenceRpm: 0, powerW: 0, paused: true });
+    expect(frozenAtSpeed).toBe(standing);
+    // And that is not what riding sounds like.
+    expect(frozenAtSpeed).not.toBe(await record(RIDING));
   });
 
   it("lets the effects fade by themselves if the updates stop coming (a hidden tab)", async () => {
@@ -216,16 +229,20 @@ describe("createRideAudio", () => {
     expect(fakes[1]!.nodes.length).toBeGreaterThan(60);
   });
 
-  it("silences the birds' echo too when paused, not only the birds", async () => {
+  it("lets the birds echo on when paused", async () => {
     const { fake, audio, ride } = setUp();
     await audio.start();
-    // One echo serves everything. Its first input is the effects' share, and that share's first input is the pause gate.
+    // One echo serves everything. Its first input is the effects' share.
     expect(fake.ofKind("convolver")).toHaveLength(1);
-    const send = fake.ofKind("convolver")[0]!.inputs[0]!.inputs[0]!;
+    const send = fake.ofKind("convolver")[0]!.inputs[0]!;
     ride(RIDING, 2);
-    expect(send.params.gain!.heading).toBe(1);
+    const riding = send.params.gain!.heading;
+    expect(riding).toBeGreaterThan(0);
     ride({ ...RIDING, paused: true }, 2);
-    expect(send.params.gain!.heading).toBe(0);
+    expect(send.params.gain!.heading).toBe(riding);
+    // Either the voices reach that share one by one, or whatever gathers them first is open.
+    const gathered = send.inputs.length === 1 ? send.inputs[0]! : null;
+    expect(gathered === null || gathered.kind !== "gain" || gathered.params.gain!.heading !== 0).toBe(true);
   });
 
   it("composes no music while the music is turned off, to spare the processor, but still plays the cues", async () => {
@@ -294,6 +311,108 @@ describe("createRideAudio", () => {
     };
     expect(await record(7)).toBe(await record(7));
     expect(await record(7)).not.toBe(await record(8));
+  });
+
+  describe("telling what it is doing", () => {
+    /** As `setUp`, with the record switched on and a clock the test can turn. */
+    function recorded() {
+      vi.useFakeTimers();
+      const fake = new FakeAudioContext();
+      const audio = createRideAudio({ createContext: () => asContext(fake) }, { seed: 1, ftpW: 250, diagnose: true });
+      const ride = (state: RideSoundState, seconds: number, frameS = 1 / 30): void => {
+        for (let t = 0; t < seconds; t += frameS) {
+          fake.advance(frameS);
+          vi.advanceTimersByTime(frameS * 1000);
+          audio.update(state, frameS);
+        }
+      };
+      return { fake, audio, ride };
+    }
+
+    it("has nothing to tell before it starts, or when not asked to keep a record", async () => {
+      const { audio, fake, ride } = setUp();
+      expect(audio.report()).toBeNull();
+      await audio.start();
+      ride(RIDING, 2);
+      expect(audio.report()?.samples).toEqual([]);
+      expect(fake.ofKind("analyser")).toHaveLength(0);
+    });
+
+    it("keeps a record, four times a second, of whether the sound is running and how loud it is", async () => {
+      try {
+        const { audio, ride } = recorded();
+        await audio.start();
+        ride(RIDING, 3);
+        const report = audio.report();
+        expect(report).toMatchObject({ sampleRate: 8000, state: "running", volumes: DEFAULT_VOLUMES, errors: [] });
+        const samples = report?.samples ?? [];
+        expect(samples.length).toBeGreaterThanOrEqual(11);
+        expect(samples.length).toBeLessThanOrEqual(13);
+        for (const sample of samples) expect(sample).toMatchObject({ state: "running", paused: false, out: expect.any(Number), effects: expect.any(Number), music: expect.any(Number) });
+        const [first, last] = [samples[0], samples.at(-1)];
+        expect((last?.clockS ?? 0) - (first?.clockS ?? 0)).toBeGreaterThan(2.4);
+        expect((last?.atMs ?? 0) - (first?.atMs ?? 0)).toBeGreaterThan(2400);
+        // The ride was fed every frame, so no sample is long after an update.
+        expect(Math.max(...samples.map((sample) => sample.sinceUpdateMs))).toBeLessThan(100);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("shows when the ride stopped feeding it", async () => {
+      try {
+        const { audio, ride, fake } = recorded();
+        await audio.start();
+        ride(RIDING, 1);
+        // The frames stop; the clocks go on.
+        fake.advance(2);
+        vi.advanceTimersByTime(2000);
+        expect(audio.report()?.samples.at(-1)?.sinceUpdateMs).toBeGreaterThan(1700);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("keeps only the last two minutes", async () => {
+      try {
+        const { audio, ride } = recorded();
+        await audio.start();
+        ride(RIDING, 150, 1 / 4);
+        expect(audio.report()?.samples).toHaveLength(480);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("stops recording when the sound is stopped", async () => {
+      try {
+        const { audio, ride, fake } = recorded();
+        await audio.start();
+        ride(RIDING, 1);
+        audio.stop();
+        fake.advance(5);
+        vi.advanceTimersByTime(5000);
+        expect(audio.report()).toBeNull();
+        expect(vi.getTimerCount()).toBe(0);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+  });
+
+  it("keeps a failure inside the sound away from the ride, and says what it was", async () => {
+    const { audio, fake, ride } = setUp();
+    await audio.start();
+    ride(RIDING, 1);
+    // From here on nothing new can be made: the next note or bird call fails.
+    const broken = (): never => {
+      throw new Error("no more nodes");
+    };
+    fake.createOscillator = broken;
+    fake.createBufferSource = broken;
+    fake.createGain = broken;
+    expect(() => ride({ ...RIDING, powerW: 320, gradePct: 7 }, 90)).not.toThrow();
+    expect(audio.report()?.errors).toEqual(["Error: no more nodes"]);
   });
 
   it("does not need a window to be imported or created", () => {

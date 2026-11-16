@@ -66,7 +66,8 @@ export type NodeKind =
   | "compressor"
   | "waveShaper"
   | "panner"
-  | "delay";
+  | "delay"
+  | "analyser";
 
 export class FakeBuffer {
   readonly duration: number;
@@ -96,6 +97,11 @@ export class FakeNode {
   onended: (() => void) | null = null;
   // The plain properties the real nodes have; only those the engine sets.
   type = "";
+  /** An analyser's window. The fake hears nothing, so what it reads is silence. */
+  fftSize = 2048;
+  getFloatTimeDomainData(into: Float32Array): void {
+    into.fill(0);
+  }
   buffer: FakeBuffer | null = null;
   loop = false;
   normalize = true;
@@ -198,6 +204,7 @@ export class FakeAudioContext {
   createWaveShaper = (): FakeNode => this.make("waveShaper", {});
   createStereoPanner = (): FakeNode => this.make("panner", { pan: 0 });
   createDelay = (_maxS?: number): FakeNode => this.make("delay", { delayTime: 0 });
+  createAnalyser = (): FakeNode => this.make("analyser", {});
   createBuffer = (channels: number, length: number, sampleRate: number): FakeBuffer => new FakeBuffer(channels, length, sampleRate);
   createPeriodicWave = (real: Float32Array, imag: Float32Array): { real: Float32Array; imag: Float32Array } => ({ real, imag });
 

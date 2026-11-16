@@ -7,4 +7,4 @@
 //   leaving:         audio.stop();
 
 export { createRideAudio, DEFAULT_VOLUMES } from "./rideAudio";
-export type { AudioEnvironment, RideAudio, RideAudioOptions, RideSoundState, Volumes } from "./types";
+export type { AudioEnvironment, RideAudio, RideAudioOptions, RideSoundState, SoundReport, SoundSample, Volumes } from "./types";

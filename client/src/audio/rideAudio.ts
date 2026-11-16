@@ -1,10 +1,12 @@
 // The sound of a ride, as the game sees it: one object to start, feed with the ride every frame,
 // set the volume of, and stop. It builds the effects and the music into one graph:
 //
-//   effects ─ pause gate ─ watchdog ─┬─ effects volume ─┐
-//   cues ────────────────────────────┘                  ├─ master ─ limiter ─ trim ─ soft clip ─ out
-//   music ───────────────────────────── music volume ───┤
-//   the hall ───────────────────────────────────────────┘
+//   effects ─ watchdog ─┬─ effects volume ─┐
+//   cues ───────────────┘                  ├─ master ─ limiter ─ trim ─ soft clip ─ out
+//   music ──────────────── music volume ───┤
+//   the hall ──────────────────────────────┘
+//
+// A paused ride is not silent: the effects are told the bike stands still, and the place sounds on.
 //
 // The hall is one echo shared by everything that needs distance (the music, the birds, the cues).
 // It is the costliest node in the graph by far, so there is only one; each side sends it a share
@@ -15,11 +17,11 @@
 
 import { createEffects, type Effects } from "./effects";
 import { glide, type Glide } from "./glide";
-import { clamp01, volumeToGain } from "./mappings";
+import { clamp01, standingStill, volumeToGain } from "./mappings";
 import { createMusic, type Music } from "./music";
 import { impulseResponse, softClipCurve } from "./noise";
 import { createRandom } from "./random";
-import type { AudioEnvironment, RideAudio, RideAudioOptions, RideSoundState, Volumes } from "./types";
+import type { AudioEnvironment, RideAudio, RideAudioOptions, RideSoundState, SoundSample, Volumes } from "./types";
 
 /**
  * Where the sliders start. The rider is in a room with a fan and may be talking to others, so the
@@ -31,8 +33,6 @@ export const DEFAULT_VOLUMES: Volumes = { master: 0.9, music: 0.6, effects: 0.7 
 
 /** The sliders are eased, so dragging one does not crackle. */
 const VOLUME_TAU_S = 0.05;
-/** Pausing fades the effects out in about a third of a second, and back in as quickly. */
-const PAUSE_TAU_S = 0.09;
 
 // The watchdog. `update` is called from the game's frame loop, which the browser stops when the
 // tab is hidden, while the audio plays on: the wind would be stuck at whatever it was. So the
@@ -66,6 +66,12 @@ const LIMIT_MAKE_UP_DB = -0.6 * LIMIT_THRESHOLD_DB * (1 - 1 / LIMIT_RATIO);
  */
 const HALL_S = 2;
 
+// The record (`diagnose`): a look at the sound every quarter of a second, the last two minutes kept.
+const SAMPLE_EVERY_MS = 250;
+const SAMPLES_KEPT = 480;
+/** Samples a meter looks at: a fiftieth of a second at 48 kHz. */
+const METER_WINDOW = 1024;
+
 /** The browser's own audio. Made on demand, so importing this file needs no window. */
 const BROWSER: AudioEnvironment = {
   // "playback" lets the browser use larger blocks: fewer drop-outs while the picture works the
@@ -84,8 +90,6 @@ interface Session {
   readonly effectsTo: Glide;
   readonly musicHallTo: Glide;
   readonly effectsHallTo: Glide;
-  readonly gateTo: Glide;
-  readonly echoGateTo: Glide;
   readonly watch: AudioParam;
   /** The last node before the loudspeakers. */
   readonly exit: AudioNode;
@@ -93,6 +97,14 @@ interface Session {
   /** The audio clock at the last update that was acted on. */
   updatedAtS: number;
   released: boolean;
+  /** The wall clock at the last update, and whether the ride was paused then: for the record. */
+  fedAtMs: number;
+  paused: boolean;
+  /** Failures inside the sound, each once. */
+  readonly errors: string[];
+  readonly samples: SoundSample[];
+  /** The record's timer, when one is kept. */
+  sampling: ReturnType<typeof setInterval> | null;
 }
 
 /**
@@ -146,17 +158,12 @@ export function createRideAudio(environment: AudioEnvironment = BROWSER, options
     const musicHall = gain(0);
     musicHall.connect(hall);
 
-    // The effects pass the pause gate and then the watchdog.
+    // The effects pass the watchdog.
     const watchGain = gain(0);
     watchGain.connect(effectsVolume);
-    const gate = gain(1);
-    gate.connect(watchGain);
-    // What the effects send to the hall is gated too, or a paused ride would still echo with birds.
-    const echoGate = gain(1);
-    echoGate.connect(effectsHall);
 
-    const effects = createEffects(ctx, random.fork(), gate, echoGate);
-    // Cues are heard even when paused (they are not part of the ride's noise), at the effects' volume.
+    const effects = createEffects(ctx, random.fork(), watchGain, effectsHall);
+    // Cues are not part of the ride's noise: they go round the watchdog, at the effects' volume.
     const music = createMusic(ctx, random.fork(), { out: musicVolume, echo: musicHall, cueOut: effectsVolume, cueEcho: effectsHall }, options.ftpW ?? 200);
 
     const built: Session = {
@@ -169,16 +176,64 @@ export function createRideAudio(environment: AudioEnvironment = BROWSER, options
       effectsTo: glide(effectsVolume.gain, VOLUME_TAU_S, volumeToGain(volumes.effects)),
       musicHallTo: glide(musicHall.gain, VOLUME_TAU_S, volumeToGain(volumes.music)),
       effectsHallTo: glide(effectsHall.gain, VOLUME_TAU_S, volumeToGain(volumes.effects)),
-      gateTo: glide(gate.gain, PAUSE_TAU_S, 1),
-      echoGateTo: glide(echoGate.gain, PAUSE_TAU_S, 1),
       watch: watchGain.gain,
       exit: clip,
       armedAtS: 0,
       updatedAtS: ctx.currentTime,
       released: false,
+      fedAtMs: Date.now(),
+      paused: false,
+      errors: [],
+      samples: [],
+      sampling: null,
     };
     arm(built, ctx.currentTime);
+    if (options.diagnose && typeof ctx.createAnalyser === "function") {
+      const meter = (from: AudioNode): (() => number) => {
+        const tap = ctx.createAnalyser();
+        tap.fftSize = METER_WINDOW;
+        from.connect(tap);
+        const heard = new Float32Array(METER_WINDOW);
+        return () => {
+          tap.getFloatTimeDomainData(heard);
+          let sum = 0;
+          for (const value of heard) sum += value * value;
+          // Not a number means something upstream has broken: say so rather than call it silence.
+          return Math.sqrt(sum / heard.length);
+        };
+      };
+      const out = meter(clip);
+      const effectsLevel = meter(effectsVolume);
+      const musicLevel = meter(musicVolume);
+      built.sampling = setInterval(() => {
+        const atMs = Date.now();
+        built.samples.push({
+          atMs,
+          state: ctx.state,
+          clockS: ctx.currentTime,
+          out: out(),
+          effects: effectsLevel(),
+          music: musicLevel(),
+          sinceUpdateMs: atMs - built.fedAtMs,
+          paused: built.paused,
+        });
+        if (built.samples.length > SAMPLES_KEPT) built.samples.splice(0, built.samples.length - SAMPLES_KEPT);
+      }, SAMPLE_EVERY_MS);
+    }
     return built;
+  }
+
+  /** A failure inside the sound is noted once and goes no further: the ride's picture comes after the sound in every frame. */
+  function guarded(s: Session, work: () => void): void {
+    try {
+      work();
+    } catch (error) {
+      const said = String(error);
+      if (!s.errors.includes(said) && s.errors.length < 8) {
+        s.errors.push(said);
+        console.warn("Sound:", error);
+      }
+    }
   }
 
   /** Lets the effects sound from now, and schedules their fade for if no update follows. */
@@ -193,6 +248,8 @@ export function createRideAudio(environment: AudioEnvironment = BROWSER, options
   function release(s: Session): void {
     if (s.released) return;
     s.released = true;
+    if (s.sampling !== null) clearInterval(s.sampling);
+    s.sampling = null;
     s.exit.disconnect();
     // A context that renders to a file has nothing to close.
     const close = (s.ctx as Partial<AudioContext>).close;
@@ -230,13 +287,29 @@ export function createRideAudio(environment: AudioEnvironment = BROWSER, options
       // act, yet its clock has moved and the update must count.)
       if (s.ctx.state !== "running" && nowS === s.updatedAtS) return;
       s.updatedAtS = nowS;
+      s.fedAtMs = Date.now();
+      s.paused = state.paused;
       if (nowS - s.armedAtS >= REARM_EVERY_S) arm(s, nowS);
-      const open = state.paused ? 0 : 1;
-      s.gateTo.to(open, nowS);
-      s.echoGateTo.to(open, nowS);
-      s.effects.update(state, dtS, nowS);
+      // Paused, the bike is silent and the island is not.
+      const heard = state.paused ? standingStill(state) : state;
+      guarded(s, () => s.effects.update(heard, dtS, nowS));
       // Composing is most of what the music costs: not worth it for a rider who has turned it off.
-      s.music.update(state, dtS, nowS, volumes.music > 0);
+      guarded(s, () => s.music.update(heard, dtS, nowS, volumes.music > 0));
+    },
+
+    report() {
+      const s = session;
+      if (!s) return null;
+      const timing = s.ctx as Partial<AudioContext>;
+      return {
+        state: s.ctx.state,
+        sampleRate: s.ctx.sampleRate,
+        baseLatencyS: typeof timing.baseLatency === "number" ? timing.baseLatency : null,
+        outputLatencyS: typeof timing.outputLatency === "number" ? timing.outputLatency : null,
+        volumes: { ...volumes },
+        errors: [...s.errors],
+        samples: [...s.samples],
+      };
     },
 
     setVolumes(next: Volumes) {
