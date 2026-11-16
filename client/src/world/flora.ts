@@ -241,7 +241,13 @@ export function createFlora(data: FloraData, uniforms: Record<string, THREE.IUni
     uEye: { value: new THREE.Vector3() },
     uWind: { value: new THREE.Vector4(WIND_TOWARDS.x, WIND_TOWARDS.y, 0, 0) },
     uDepthOnly: { value: 0 },
+    // The plants' own handle on the world's shadow map, so that it can be let go of while that
+    // very map is being drawn into (see onBeforeRender below).
+    uShadowMap: { value: (uniforms.uShadowMap?.value ?? null) as THREE.Texture | null },
   };
+  // What the shadow map's sampler holds during the shadow pass, when nothing reads it.
+  const noShadowMap = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1);
+  noShadowMap.needsUpdate = true;
   const material = (card: boolean): THREE.ShaderMaterial => {
     const made = new THREE.ShaderMaterial({
       uniforms: { ...uniforms, ...own },
@@ -285,6 +291,10 @@ export function createFlora(data: FloraData, uniforms: Record<string, THREE.IUni
         // The pass has changed. Both materials must hear of it, and only now: sending every
         // uniform again for every draw call costs more than drawing the plants does.
         own.uDepthOnly.value = shadows ? 1 : 0;
+        // A texture may not be read while it is being drawn into, even by a shader that never
+        // looks at it: Chrome lets it pass, Firefox and Safari refuse the whole draw call, and the
+        // plants would cast no shadows there.
+        own.uShadowMap.value = shadows ? noShadowMap : ((uniforms.uShadowMap?.value ?? null) as THREE.Texture | null);
         nearMaterial.uniformsNeedUpdate = farMaterial.uniformsNeedUpdate = true;
       }
       geometry.instanceCount = shadows ? (castShadows ? made.shadowCount : 0) : made.count;
@@ -365,6 +375,7 @@ export function createFlora(data: FloraData, uniforms: Record<string, THREE.IUni
       farMaterial.dispose();
       kinds.dispose();
       lookRows.dispose();
+      noShadowMap.dispose();
       data.leaves.dispose();
       data.cards.dispose();
     },
