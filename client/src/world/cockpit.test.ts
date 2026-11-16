@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { createModelLight } from "./modelLight";
 import { type CockpitState, COCKPIT_VIEW, createCockpit } from "./cockpit";
 import { buildCockpitParts, EYE_TO_BAR, HOOD_SPACING_M } from "./cockpitGeometry";
@@ -14,6 +14,8 @@ import {
 } from "./cockpitMotion";
 import { computerReadout } from "./cockpitScreen";
 import { COCKPIT_VERTEX } from "./cockpitShader";
+import { awaitRiderAsset, provideRiderAsset, resetRiderAsset, type RiderAsset } from "./riderAsset";
+import { tinyRiderAsset } from "./riderAssetTesting";
 
 const riding: CockpitState = {
   timeS: 0,
@@ -317,5 +319,97 @@ describe("where the bike is drawn", () => {
     // coordinates they fight over which is in front.
     expect(COCKPIT_VERTEX).toMatch(/gl_Position = projectionMatrix \* modelViewMatrix \* vec4\(p, 1\.0\);/);
     expect(COCKPIT_VERTEX).not.toMatch(/gl_Position = projectionMatrix \* viewMatrix/);
+  });
+});
+
+describe("the cockpit with its real meshes", () => {
+  const meshesOf = (object: THREE.Object3D): THREE.Mesh[] => {
+    const found: THREE.Mesh[] = [];
+    object.traverse((child) => {
+      if ((child as THREE.Mesh).isMesh) found.push(child as THREE.Mesh);
+    });
+    return found;
+  };
+  const uniformsOf = (mesh: THREE.Mesh) => (mesh.material as THREE.ShaderMaterial).uniforms;
+  afterEach(() => resetRiderAsset());
+
+  it("draws nothing until the files arrive, then the arms and the front of the bike, on the layer it was given", async () => {
+    let arrive: (asset: RiderAsset) => void = () => undefined;
+    awaitRiderAsset(new Promise((done) => (arrive = done)));
+    const cockpit = createCockpit(createModelLight());
+    expect(meshesOf(cockpit.object)).toHaveLength(0);
+    cockpit.object.layers.set(3);
+    // Riding on before they come does no harm.
+    cockpit.update({ ...riding, timeS: 0.1 });
+
+    const asset = tinyRiderAsset();
+    arrive(asset);
+    await Promise.resolve();
+    await Promise.resolve();
+    const meshes = meshesOf(cockpit.object);
+    expect(meshes.map((mesh) => mesh.geometry.getAttribute("position").array)).toEqual([asset.meshes.cockpitArms.position, asset.meshes.cockpitBike.position]);
+    expect(meshes[0]!.material).toBe(meshes[1]!.material);
+    for (const mesh of meshes) expect(mesh.layers.mask).toBe(cockpit.object.layers.mask);
+    // The computer's display is the same live picture as before.
+    expect((uniformsOf(meshes[0]!).tScreen!.value as THREE.Texture).isTexture).toBe(true);
+    cockpit.dispose();
+  });
+
+  it("wears long sleeves with full gloves, bare arms with short ones, or leaves the arms out", () => {
+    provideRiderAsset(tinyRiderAsset());
+    const wearing = (arms: "sleeves" | "bare" | "none") => {
+      const cockpit = createCockpit(createModelLight(), { arms });
+      const meshes = meshesOf(cockpit.object);
+      const uniforms = uniformsOf(meshes[0]!);
+      const worn = { meshes: meshes.length, sleeves: uniforms.uSleeves!.value as number, gloves: uniforms.uGloves!.value as number };
+      cockpit.dispose();
+      return worn;
+    };
+    expect(wearing("sleeves")).toEqual({ meshes: 2, sleeves: 1, gloves: 2 });
+    expect(wearing("bare")).toEqual({ meshes: 2, sleeves: 0, gloves: 1 });
+    expect(wearing("none").meshes).toBe(1);
+  });
+
+  it("takes the colours it is given, and the world's own light", () => {
+    provideRiderAsset(tinyRiderAsset());
+    const light = createModelLight();
+    const cockpit = createCockpit(light, { colours: { frame: 0xff0000, tape: 0x0000ff } });
+    const uniforms = uniformsOf(meshesOf(cockpit.object)[0]!);
+    expect((uniforms.uFrame!.value as THREE.Color).r).toBeCloseTo(1, 5);
+    expect((uniforms.uTape!.value as THREE.Color).b).toBeCloseTo(1, 5);
+    expect(uniforms.uSunLight).toBe(light.uSunLight);
+    expect(uniforms.uSh).toBe(light.uSh);
+    cockpit.dispose();
+  });
+
+  it("moves when riding and holds still when paused", () => {
+    provideRiderAsset(tinyRiderAsset());
+    const cockpit = createCockpit(createModelLight());
+    const bones = uniformsOf(meshesOf(cockpit.object)[0]!).uBones!.value as Float32Array;
+    const snapshot = (): string => [...bones].map((value) => value.toFixed(6)).join(",");
+    cockpit.update({ ...riding, timeS: 0 });
+    cockpit.update({ ...riding, timeS: 0.1 });
+    const moving = snapshot();
+    cockpit.update({ ...riding, timeS: 0.2 });
+    expect(snapshot()).not.toBe(moving);
+    cockpit.update({ ...riding, timeS: 0.3, paused: true });
+    const held = snapshot();
+    cockpit.update({ ...riding, timeS: 5, paused: true });
+    expect(snapshot()).toBe(held);
+    cockpit.dispose();
+  });
+
+  it("keeps the rider's arms between the sun and the bike, for their shadow", () => {
+    provideRiderAsset(tinyRiderAsset());
+    const cockpit = createCockpit(createModelLight());
+    cockpit.update({ ...riding, timeS: 0 });
+    const uniforms = uniformsOf(meshesOf(cockpit.object)[0]!);
+    const blockers = uniforms.uBlockA!.value as THREE.Vector4[];
+    // Torso and head, then three stand-ins for each arm; all in front of the eye or about it.
+    expect(blockers.filter((blocker) => blocker.w > 0)).toHaveLength(8);
+    const forearm = blockers[3]!;
+    expect(forearm.x).toBeLessThan(-0.2);
+    expect(forearm.z).toBeLessThan(0);
+    cockpit.dispose();
   });
 });

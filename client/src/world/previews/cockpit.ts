@@ -24,6 +24,7 @@ import { type CockpitState, createCockpit } from "../cockpit";
 import { type Arms, EYE_TO_BAR } from "../cockpitGeometry";
 import { createModelLight, MODEL_LIGHTING, MODEL_VERTEX } from "../modelLight";
 import { EYE_HEIGHT_M } from "../../ride/camera";
+import { riderAsset } from "../riderAsset";
 
 declare global {
   interface Window {
@@ -128,6 +129,8 @@ export async function start(root: HTMLElement): Promise<void> {
     }),
   );
   const cockpit = createCockpit(light, { arms, colours });
+  // The bike and arms come from files: wait for them (or for word that there are none), so the first picture has them.
+  await new Promise<void>((done) => riderAsset(() => done()));
 
   const renderer = new THREE.WebGLRenderer({ antialias: true });
   renderer.toneMapping = THREE.ACESFilmicToneMapping;

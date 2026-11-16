@@ -1,4 +1,4 @@
-// GLSL for the cockpit. One program draws every part: each corner of the mesh carries its own
+// GLSL for the cockpit's stand-in shapes (the real meshes are coloured by riderShaders.ts). One program draws every part: each corner of the mesh carries its own
 // paint, and the fine detail of each material (the wrap of the tape, the knit of a sleeve) is
 // worked out here from where the point is on the part, so no pictures have to be loaded.
 //

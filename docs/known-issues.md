@@ -56,12 +56,18 @@ Nobody has ridden any of this on a real trainer, and nobody has listened to the 
   sea or the haze. Stars are invented. A moonless, overcast, rainy night is black outside the beam.
   Fog is not drawn: haze is capped so the road stays visible. Open-Meteo's free tier is for
   non-commercial use; selling the game needs a paid plan or another source.
-- **Handlebars and hands:** convincing in long sleeves; bare arms look like a mannequin's. The
-  front tyre is hidden behind the stem. Looking further down than the view does (as a headset
-  would) shows the arms ending and no body. At sunset the bars are close to a silhouette.
-- **Other riders:** smooth and mannequin-like within a few metres; no name above them in the world
-  (names are on the map and in the riders' panel); they cast no shadows on each other and are not
-  lit by the lamp.
+- **Riders and the bike (rebuilt 2026-11-16):** a real body (the MakeHuman base mesh, CC0) in
+  painted kit on a modelled road bike, for other riders and for the rider's own arms and bars.
+  Everyone is the same man with the same face and kit; only colours and skin tone differ. Cloth is
+  paint: no folds, no flapping. Skin is one photograph and hair a painted crop, convincing from
+  1.2 m and not nearer. Movement is still worked out, not captured: nobody stands on the pedals,
+  drinks or looks round, and fingers never move. The bike has no cables, bolts or valves, its
+  cassette is a shaded cone, its chain a patterned ribbon and its spokes flat cards. The shoes are
+  trainers painted white. Other riders are not lit by the rider's lamp, so at night they are dark
+  shapes with lights; they cast only a simple shadow on the road and take none from the world.
+  In the first-person view a sunlit arm burns out towards white, and the wrist bends a little
+  oddly because the eye is set back for a flat screen. Without `pnpm assets:riders` the old plain
+  shapes are drawn instead, which is what a fresh checkout shows.
 - **Riding together:** anyone with the room code can join, read chat and connect to voice; there
   are no accounts and no moderation. Text chat has no screen yet. Voice has been exercised between
   two browser tabs on one machine with a fake microphone; nobody has heard it, and it has not

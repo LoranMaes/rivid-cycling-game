@@ -94,3 +94,28 @@ none needs attribution. They belong with the table under "Assets and data" above
 
 The Python tools are not shipped. Those that prepare the plants use numpy and scipy (BSD-3-Clause),
 Pillow (MIT-CMU) and meshoptimizer with its Python wrapper (MIT), all run with `uv`.
+
+## Riders and the bike
+
+The person on the bike, and the bike, are built by `tools/assets/riders.py` into
+`client/public/assets/riders/` (not in the repository). Everything they are made from is CC0 or
+our own, so nothing needs attribution. They belong with the table under "Assets and data" above.
+
+| Asset | Used for | Source | Licence | Attribution required |
+|---|---|---|---|---|
+| MakeHuman base mesh (`3dobjs/base.obj`), shaping targets (`targets/…`), skeleton and skin weights (`rigs/standard/rig.default.json`, `weights.default.json`) | The rider's body, its proportions and how its skin follows its bones | The MPFB2 add-on's repository, at commit `9de0707`: https://github.com/makehumancommunity/mpfb2 (`src/mpfb/data/`) | CC0 (`LICENSE.ASSETS.md`; the add-on's code is GPL-3 and is not used) | No |
+| MakeHuman system assets: skin `young_caucasian_male` (`young_lightskinned_male_diffuse.png`) and clothes `shoes05` (mesh and fitting file only, not its texture) | The rider's skin; the shape of the shoes | https://files.makehumancommunity.org/asset_packs/makehuman_system_assets/makehuman_system_assets_cc0.zip | CC0 (stated in every file's header and in `packs/makehuman_system_assets.json`) | No |
+| Kit: jersey, bib shorts, socks, gloves, their seams and relief; the cropped hair | Painted over the skin picture by `tools/assets/rider_paint.py` | Made for this project | Ours | No |
+| Helmet, its straps, glasses | Modelled around the rider's head by `tools/assets/rider_gear.py`: the generic shape of a vented road helmet and of wrap-round glasses, copied from no maker | Made for this project | Ours | No |
+| Road bike: frame, fork, bars, shifters, saddle, wheels, tyres, drivetrain, disc brakes, bottles, computer, lamps | Modelled from measurements by `tools/assets/rider_bike.py` (the bike fit comes from `client/src/world/riderModelPose.ts`); its materials are drawn by the shader, with no pictures | Made for this project | Ours | No |
+| Wordmark "RIVID" on the frame, the rims and the jersey | Drawn stroke by stroke by `tools/assets/rider_paint.py`; no typeface is used | Made for this project | Ours | No |
+
+No real person is depicted: the body is MakeHuman's generic one, shaped by its own targets. No
+maker's name, logo or recognisable design is on the bike, the kit or the helmet.
+
+The tools are not shipped. `riders.py` uses numpy and scipy (BSD-3-Clause), Pillow (MIT-CMU) and
+Blender as the Python module `bpy` 5.0.1 (GPL, https://pypi.org/project/bpy/), all
+run with `uv`. Blender is only run, to thin meshes and work out how open each point is to the
+sky; what a program writes is not covered by the program's licence, and the game's own code
+(`client/src/world/rider*.ts`, `cockpit*.ts`) is ours and loads the meshes with nothing but
+three.js (MIT), already listed.

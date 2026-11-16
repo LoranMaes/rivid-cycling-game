@@ -1,7 +1,9 @@
 import * as THREE from "three";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { createModelLight } from "./modelLight";
 import { RIDER_DRAW_CALLS, RIDER_LOW_DETAIL_M, createRiderModel, placeRider } from "./riderModel";
+import { awaitRiderAsset, provideRiderAsset, resetRiderAsset, type RiderAsset } from "./riderAsset";
+import { tinyRiderAsset } from "./riderAssetTesting";
 import { RIDER_TRIANGLE_BUDGET, buildOverlayGeometry, buildRiderGeometry } from "./riderModelGeometry";
 import {
   BIKE,
@@ -251,6 +253,17 @@ describe("motion", () => {
     expect(solved.joints.hipL.distanceTo(solved.joints.kneeL)).toBeCloseTo(RIDER.thighM, 6);
   });
 
+  it("keeps each pedal under its shoe while riding, and on its crank when the foot goes down", () => {
+    const solved = solvePose({ ...still, crankRad: 1.1 }, createSolved());
+    expect(solved.bones[BONE.pedalL]!.equals(solved.bones[BONE.footL]!)).toBe(true);
+    expect(solved.bones[BONE.pedalR]!.equals(solved.bones[BONE.footR]!)).toBe(true);
+
+    const down = solvePose({ ...still, crankRad: 3, footDown: 1, leanRad: STOP_LEAN_RAD }, createSolved());
+    const pedal = new THREE.Vector3().setFromMatrixPosition(down.bones[BONE.pedalL]!);
+    expect(pedal.distanceTo(pedalAxle(3, -1))).toBeLessThan(1e-9);
+    expect(pedal.distanceTo(new THREE.Vector3().setFromMatrixPosition(down.bones[BONE.footL]!))).toBeGreaterThan(0.1);
+  });
+
   it("is already standing when first seen stopped, and still while paused at speed zero", () => {
     const motion = createMotion(5);
     const input = stepMotion(motion, { ...riding, speedMps: 0, cadenceRpm: 0, paused: true });
@@ -448,5 +461,107 @@ describe("the model", () => {
     // Facing east, the rider's right is south (+z).
     expect(right.z).toBeCloseTo(1, 6);
     expect(object.position.toArray()).toEqual([5, 2, -3]);
+  });
+});
+
+describe("the model with its real meshes", () => {
+  const light = createModelLight();
+  const levelsOf = (object: THREE.Object3D): THREE.LOD => object.children.find((child): child is THREE.LOD => child instanceof THREE.LOD)!;
+  const bodyOf = (object: THREE.Object3D): THREE.Mesh => levelsOf(object).levels[0]!.object as THREE.Mesh;
+  const uniformsOf = (mesh: THREE.Mesh) => (mesh.material as THREE.ShaderMaterial).uniforms;
+  afterEach(() => resetRiderAsset());
+
+  it("draws only its shadow and lamps until the files arrive, then the meshes from the files", async () => {
+    let arrive: (asset: RiderAsset) => void = () => undefined;
+    awaitRiderAsset(new Promise((done) => (arrive = done)));
+    const rider = createRiderModel(light, { jersey: "#ff0000", skin: "#996633" });
+    expect(levelsOf(rider.object).levels).toHaveLength(0);
+    expect(rider.object.children.filter((child) => child instanceof THREE.Mesh)).toHaveLength(1);
+    // It can be posed all the same: the shadow moves with it.
+    rider.update({ ...riding, timeS: 0.5 });
+
+    const asset = tinyRiderAsset();
+    arrive(asset);
+    await Promise.resolve();
+    await Promise.resolve();
+    const levels = levelsOf(rider.object);
+    expect(levels.levels.map((level) => level.distance)).toEqual([0, RIDER_LOW_DETAIL_M]);
+    const [near, far] = levels.levels.map((level) => level.object as THREE.Mesh);
+    expect(near!.geometry.getAttribute("position").array).toBe(asset.meshes.near.position);
+    expect(far!.geometry.getAttribute("position").array).toBe(asset.meshes.far.position);
+    expect(near!.geometry.getAttribute("aBones")).toBeDefined();
+    expect(near!.material).toBe(far!.material);
+    const uniforms = uniformsOf(near!);
+    expect(uniforms.tColour!.value).toBe(asset.textures.colour);
+    expect(uniforms.uSunDir).toBe(light.uSunDir);
+    // The colours asked for before the files came are the ones it wears.
+    expect((uniforms.uJersey!.value as THREE.Color).r).toBeCloseTo(1, 5);
+    const skin = new THREE.Color("#996633");
+    expect((uniforms.uSkinTint!.value as THREE.Vector3).x).toBeCloseTo(skin.r / asset.skin.r, 6);
+    expect((uniforms.uSkinTint!.value as THREE.Vector3).z).toBeCloseTo(skin.b / asset.skin.b, 6);
+    // Still two draw calls: one level, and the overlay.
+    expect(rider.object.children.filter((child) => child instanceof THREE.Mesh).length + 1).toBe(RIDER_DRAW_CALLS);
+    rider.dispose();
+  });
+
+  it("falls back to the simple shapes when the files cannot be had", async () => {
+    awaitRiderAsset(Promise.reject(new Error("no such file")));
+    const warn = console.warn;
+    console.warn = () => undefined;
+    const rider = createRiderModel(light);
+    expect(levelsOf(rider.object).levels).toHaveLength(0);
+    await Promise.resolve();
+    await Promise.resolve();
+    console.warn = warn;
+    expect(levelsOf(rider.object).levels).toHaveLength(2);
+    expect(bodyOf(rider.object).geometry.getAttribute("aBone")).toBeDefined();
+    rider.dispose();
+  });
+
+  it("shares meshes and pictures between riders, who differ in colours, bones and gloves", () => {
+    const asset = tinyRiderAsset();
+    provideRiderAsset(asset);
+    const riders = [0, 1, 2, 3].map((k) => createRiderModel(light, { jersey: k % 2 ? "#00ff00" : "#0000ff" }));
+    const bodies = riders.map((rider) => bodyOf(rider.object));
+    for (const body of bodies) {
+      expect(body.geometry).toBe(bodies[0]!.geometry);
+      expect(uniformsOf(body).tKit!.value).toBe(asset.textures.kit);
+    }
+    expect(bodies[0]!.material).not.toBe(bodies[1]!.material);
+    expect(uniformsOf(bodies[0]!).uBones!.value).not.toBe(uniformsOf(bodies[1]!).uBones!.value);
+    expect(new Set(bodies.map((body) => uniformsOf(body).uGloves!.value)).size).toBe(2);
+    for (const rider of riders) rider.dispose();
+  });
+
+  it("changes colour, turns its chain with the cranks and blurs its wheels with speed", () => {
+    provideRiderAsset(tinyRiderAsset());
+    const rider = createRiderModel(light, { jersey: "#ff0000" });
+    const uniforms = uniformsOf(bodyOf(rider.object));
+    rider.setLook({ jersey: "#0000ff", frame: "#ffffff" });
+    expect((uniforms.uJersey!.value as THREE.Color).b).toBeCloseTo(1, 5);
+    expect((uniforms.uFrame!.value as THREE.Color).g).toBeCloseTo(1, 5);
+
+    rider.update({ ...riding, timeS: 0 });
+    const [chain, bones] = [uniforms.uChain!.value as number, [...(uniforms.uBones!.value as Float32Array)]];
+    rider.update({ ...riding, timeS: 0.1 });
+    expect(uniforms.uChain!.value).not.toBe(chain);
+    // A whole number of links goes round with each turn of the cranks, so the pattern never jumps.
+    expect(uniforms.uChain!.value as number).toBeLessThanOrEqual(50 * 0.0127);
+    expect([...(uniforms.uBones!.value as Float32Array)]).not.toEqual(bones);
+    expect(uniforms.uBlur!.value).toBe(1);
+    rider.update({ ...riding, timeS: 0.2, speedMps: 0.5 });
+    expect(uniforms.uBlur!.value).toBe(0);
+    rider.dispose();
+  });
+
+  it("stays as it is if it is done with before the files arrive", async () => {
+    let arrive: (asset: RiderAsset) => void = () => undefined;
+    awaitRiderAsset(new Promise((done) => (arrive = done)));
+    const rider = createRiderModel(light);
+    rider.dispose();
+    arrive(tinyRiderAsset());
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(levelsOf(rider.object).levels).toHaveLength(0);
   });
 });

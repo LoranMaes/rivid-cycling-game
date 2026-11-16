@@ -1,4 +1,5 @@
-// GLSL for other riders. Two programs draw a rider:
+// GLSL for other riders: the overlay every rider has, and the body of the simple stand-in shapes
+// (the real meshes are coloured by riderShaders.ts). Two programs draw a rider:
 //
 //   the body      every solid part of bike and rider, in one call. Each vertex is moved by its bone,
 //                 and the fragment shader picks the material from a number on the vertex, so one

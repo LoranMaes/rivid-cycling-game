@@ -11,6 +11,7 @@
     "world:build": "uv run tools/world/build.py",
     "assets:fetch": "uv run tools/assets/fetch.py",
     "assets:models": "uv run tools/assets/models.py",
+    "assets:riders": "uv run tools/assets/riders.py",
     "world:flora": "uv run tools/world/flora.py",
     "shots": "pnpm --filter client shots",
     "flow": "pnpm --filter client flow",

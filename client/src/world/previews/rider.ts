@@ -1,5 +1,7 @@
 // A page for looking at other riders by themselves: http://localhost:5173/?preview=rider
 //
+// (Add riders=simple to see the stand-in shapes that are drawn when the riders' files are missing.)
+//
 // One or more riders on a strip of road under a plain sky, lit by the same light the world uses
 // and drawn the way the world draws: linear colour into a multisampled floating-point picture,
 // tone mapped (ACES) on the way to the screen.
@@ -28,6 +30,7 @@
 
 import * as THREE from "three";
 import { MODEL_LIGHTING, MODEL_VERTEX, type ModelLight, createModelLight } from "../modelLight";
+import { riderAsset } from "../riderAsset";
 import { RIDER_DRAW_CALLS, type RiderLook, type RiderModel, type RiderPose, createRiderModel, placeRider } from "../riderModel";
 
 declare global {
@@ -213,14 +216,16 @@ export function start(root: HTMLElement): void {
 
   // --- the camera, on the stage so that it looks along the road whatever the gradient
   // detail=low shows the far shape close to, where it can be judged.
-  if (params.get("detail") === "low") {
+  // The levels are filled in when the riders' files have arrived, so this waits for them.
+  riderAsset(() => {
+    if (params.get("detail") !== "low") return;
     for (const rider of riders) {
       const levels = rider.object.children.find((child): child is THREE.LOD => child instanceof THREE.LOD);
       if (!levels) continue;
       levels.autoUpdate = false;
       levels.levels.forEach((level, i) => (level.object.visible = i === 1));
     }
-  }
+  });
 
   // part=body or part=overlay draws only that half of each rider, to see what each costs.
   const part = params.get("part");
@@ -301,7 +306,8 @@ export function start(root: HTMLElement): void {
   const frame = (): void => {
     if (!still) updateAll(Math.round(fromS * 60) / 60 + (performance.now() - began) / 1000);
     draw();
-    window.previewReady = true;
+    // The riders' meshes come from files: the picture is not ready until they have (or are known to be missing).
+    window.previewReady = riderAsset().status !== "loading";
     requestAnimationFrame(frame);
   };
   requestAnimationFrame(frame);
@@ -312,6 +318,7 @@ export function start(root: HTMLElement): void {
    * figure includes its work as well as the browser's.
    */
   async function runBench(): Promise<void> {
+    await new Promise<void>((done) => riderAsset(() => done()));
     const gl = renderer.getContext();
     const pixel = new Uint8Array(4);
     const nextFrame = (): Promise<void> => new Promise((done) => requestAnimationFrame(() => done()));

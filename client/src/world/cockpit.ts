@@ -2,16 +2,24 @@
 // wheel. Real shapes at real size in the space of the rider's eye, so the same thing serves a
 // flat screen now and a headset later.
 //
-// The pieces: cockpitGeometry.ts makes the shapes, cockpitShader.ts paints and lights them with
-// the world's sun and sky, cockpitMotion.ts says how they move, cockpitScreen.ts draws the
-// computer's display. This file puts them in a scene.
+// The bike and the arms are the same real meshes other riders are drawn with (riderAsset.ts,
+// riderShaders.ts), cut finer for being so close: cockpitRig.ts places their bones for the view
+// from the saddle, cockpitMotion.ts says how they move, cockpitScreen.ts draws the computer's
+// display. This file puts them in a scene.
+//
+// The meshes come from files and take a moment to arrive: until then nothing is drawn. Should
+// they be missing altogether, the shapes of cockpitGeometry.ts and cockpitShader.ts, which are
+// made from numbers and need no files, stand in.
 
 import * as THREE from "three";
 import type { ModelLight } from "./modelLight";
-import { type Arms, buildCockpitParts, type CockpitColours, type PartArrays } from "./cockpitGeometry";
-import { type CockpitState, restMotion, stepMotion } from "./cockpitMotion";
+import { type Arms, buildCockpitParts, type CockpitColours, DEFAULT_COLOURS, type PartArrays } from "./cockpitGeometry";
+import { type CockpitState, type Motion, restMotion, stepMotion } from "./cockpitMotion";
+import { COCKPIT_PLACE, createCockpitRig, poseCockpit } from "./cockpitRig";
 import { createComputerScreen } from "./cockpitScreen";
 import { BLOCKERS, COCKPIT_FRAGMENT, COCKPIT_VERTEX } from "./cockpitShader";
+import { type RiderAsset, type RiderAssetState, forgetRiderAsset, riderAsset, riderGeometry } from "./riderAsset";
+import { BODY_BLOCKERS, RIDER_MESH_VERTEX, riderMeshFragment } from "./riderShaders";
 
 export type { CockpitState } from "./cockpitMotion";
 export type { CockpitColours } from "./cockpitGeometry";
@@ -78,14 +86,18 @@ function geometryOf(parts: PartArrays[]): THREE.BufferGeometry {
   return geometry;
 }
 
-export function createCockpit(light: ModelLight, options: CockpitOptions = {}): Cockpit {
-  const parts = buildCockpitParts(options.arms ?? "sleeves", options.colours);
+const OWN_SKIN = new THREE.Color("#c48a68");
 
-  const screen = createComputerScreen();
-  const picture = screen.canvas ? new THREE.CanvasTexture(screen.canvas) : new THREE.Texture();
-  picture.colorSpace = THREE.SRGBColorSpace;
-  // The screen is seen at a slant; this keeps its numbers sharp.
-  picture.anisotropy = 8;
+/** Whatever is drawn for the cockpit: the real meshes, or the stand-in. */
+interface Drawn {
+  readonly objects: THREE.Object3D[];
+  pose(motion: Motion, rollingMps: number): void;
+  dispose(): void;
+}
+
+/** The stand-in: shapes made from numbers, in one draw. */
+function standIn(light: ModelLight, options: CockpitOptions, picture: THREE.Texture): Drawn {
+  const parts = buildCockpitParts(options.arms ?? "sleeves", options.colours);
 
   // The rider's body, for the sun's shadow on the bike: torso, head, then the arms.
   const blockA = Array.from({ length: BLOCKERS }, () => new THREE.Vector4(0, 0, 0, 0));
@@ -121,18 +133,6 @@ export function createCockpit(light: ModelLight, options: CockpitOptions = {}): 
   // Its points are moved in the shader, so its box on the processor is not where it is drawn.
   mesh.frustumCulled = false;
 
-  // The bike leans with the rider's body, which turns about the eye; everything hangs from that.
-  const leaning = new THREE.Group();
-  leaning.add(mesh);
-  // The shapes are laid out around an eye that looks level. The camera looks down by the view's
-  // pitch, so the bike is tipped back up by as much and stays upright on the road.
-  const level = new THREE.Group();
-  level.rotation.x = THREE.MathUtils.degToRad(COCKPIT_VIEW.pitchDownDeg);
-  level.add(leaning);
-  const object = new THREE.Group();
-  object.name = "cockpit";
-  object.add(level);
-
   const steerPoint = new THREE.Vector3(...parts.steerPoint);
   const steerAxis = new THREE.Vector3(...parts.steerAxis).normalize();
   const ground = new THREE.Vector3(...parts.ground);
@@ -149,32 +149,157 @@ export function createCockpit(light: ModelLight, options: CockpitOptions = {}): 
   const TOWARDS_RIDER = new THREE.Vector3(0, 0, 1);
   const ACROSS = new THREE.Vector3(1, 0, 0);
 
+  return {
+    objects: [mesh],
+    pose(motion, rollingMps) {
+      // To the right is a turn the other way about an axis that points up, and likewise for the lean.
+      const steer = about(uniforms.uSteer.value, steerPoint, steerAxis, -motion.steerRad);
+      const rig = about(uniforms.uRig.value, ground, TOWARDS_RIDER, -motion.rockRad);
+      // Out of the saddle the rider is higher and further forward, so the bars sit lower and nearer.
+      rig.premultiply(shift.makeTranslation(0, motion.bobM + motion.buzzM - 0.022 * motion.standing, 0.03 * motion.standing));
+      uniforms.uWheel.value.copy(steer).multiply(axle).multiply(turn.makeRotationAxis(ACROSS, -motion.wheelRad));
+      uniforms.uBlur.value = THREE.MathUtils.smoothstep(rollingMps, 1.5, 8);
+    },
+    dispose() {
+      mesh.geometry.dispose();
+      material.dispose();
+    },
+  };
+}
+
+/** The real thing: the front of the bike and, unless left out, the rider's arms, as the files have them. */
+function real(light: ModelLight, options: CockpitOptions, picture: THREE.Texture, asset: RiderAsset): Drawn {
+  const arms = options.arms ?? "sleeves";
+  const colours = { ...DEFAULT_COLOURS, ...options.colours };
+  const rig = createCockpitRig();
+  const blockA = Array.from({ length: BODY_BLOCKERS }, () => new THREE.Vector4(0, 0, 0, 0));
+  const blockB = Array.from({ length: BODY_BLOCKERS }, () => new THREE.Vector4(0, 0, 0, 0));
+  blockA[0]?.set(...TORSO.left, TORSO.radius);
+  blockB[0]?.set(...TORSO.right, 0);
+  blockA[1]?.set(...HEAD.centre, HEAD.radius);
+  blockB[1]?.set(...HEAD.centre, 0);
+
+  const uniforms = {
+    uSunDir: light.uSunDir,
+    uSunLight: light.uSunLight,
+    uSh: light.uSh,
+    uBones: { value: rig.bones },
+    tColour: { value: asset.textures.colour },
+    tDetail: { value: asset.textures.detail },
+    tKit: { value: asset.textures.kit },
+    tMarks: { value: asset.textures.marks },
+    tScreen: { value: picture },
+    uJersey: { value: new THREE.Color(colours.jersey) },
+    uAccent: { value: new THREE.Color(colours.cuff) },
+    uHelmet: { value: new THREE.Color(0xffffff) },
+    uFrame: { value: new THREE.Color(colours.frame) },
+    uGlove: { value: new THREE.Color(colours.glove) },
+    uTape: { value: new THREE.Color(colours.tape) },
+    // The rider's own skin over the picture's: the same middling tone other riders have unless told otherwise.
+    uSkinTint: { value: new THREE.Vector3(OWN_SKIN.r / asset.skin.r, OWN_SKIN.g / asset.skin.g, OWN_SKIN.b / asset.skin.b) },
+    // Long sleeves go with full gloves, as in cool weather; bare arms with short-fingered ones.
+    uSleeves: { value: arms === "sleeves" ? 1 : 0 },
+    uGloves: { value: arms === "sleeves" ? 2 : 1 },
+    uSunlit: { value: 1 },
+    uChain: { value: 0 },
+    uBlur: { value: 0 },
+    uBlockA: { value: blockA },
+    uBlockB: { value: blockB },
+    uToEye: { value: new THREE.Matrix4().makeTranslation(COCKPIT_PLACE.x, COCKPIT_PLACE.y, COCKPIT_PLACE.z) },
+  };
+  const material = new THREE.ShaderMaterial({ uniforms, vertexShader: RIDER_MESH_VERTEX, fragmentShader: riderMeshFragment(true) });
+  const names = arms === "none" ? (["cockpitBike"] as const) : (["cockpitArms", "cockpitBike"] as const);
+  // The arms go first: they are nearest the eye, and what is drawn behind them afterwards costs nothing.
+  const meshes = names.map((name, order) => {
+    const mesh = new THREE.Mesh(riderGeometry(asset.meshes[name]), material);
+    mesh.position.copy(COCKPIT_PLACE);
+    mesh.renderOrder = order;
+    // Its points are moved in the shader, so its box on the processor is not where it is drawn.
+    mesh.frustumCulled = false;
+    return mesh;
+  });
+
+  const point = new THREE.Vector3();
+  /** A stand-in for part of an arm, for its shadow on the bike: between two points of the model, in the eye's space. */
+  const block = (slot: number, from: THREE.Vector3, to: THREE.Vector3, radius: number): void => {
+    point.copy(from).add(COCKPIT_PLACE);
+    blockA[slot]?.set(point.x, point.y, point.z, radius);
+    point.copy(to).add(COCKPIT_PLACE);
+    blockB[slot]?.set(point.x, point.y, point.z, 0);
+  };
+  const knuckles = new THREE.Vector3();
+
+  return {
+    objects: meshes,
+    pose(motion, rollingMps) {
+      poseCockpit(motion, rig);
+      uniforms.uBlur.value = THREE.MathUtils.smoothstep(rollingMps, 1.5, 8);
+      if (arms === "none") return;
+      rig.arms.forEach((arm, side) => {
+        const slot = 2 + side * 3;
+        block(slot, arm.shoulder, arm.elbow, 0.05);
+        block(slot + 1, arm.elbow, arm.wrist, 0.04);
+        // The hand: from the wrist on along the forearm's line, and down a little onto the hood.
+        knuckles.subVectors(arm.wrist, arm.elbow).setLength(0.09).add(arm.wrist).setY(arm.wrist.y - 0.03);
+        block(slot + 2, arm.wrist, knuckles, 0.036);
+      });
+    },
+    dispose() {
+      for (const mesh of meshes) mesh.geometry.dispose();
+      material.dispose();
+    },
+  };
+}
+
+export function createCockpit(light: ModelLight, options: CockpitOptions = {}): Cockpit {
+  const screen = createComputerScreen();
+  const picture = screen.canvas ? new THREE.CanvasTexture(screen.canvas) : new THREE.Texture();
+  picture.colorSpace = THREE.SRGBColorSpace;
+  // The screen is seen at a slant; this keeps its numbers sharp.
+  picture.anisotropy = 8;
+
+  // The bike leans with the rider's body, which turns about the eye; everything hangs from that.
+  const leaning = new THREE.Group();
+  // The shapes are laid out around an eye that looks level. The camera looks down by the view's
+  // pitch, so the bike is tipped back up by as much and stays upright on the road.
+  const level = new THREE.Group();
+  level.rotation.x = THREE.MathUtils.degToRad(COCKPIT_VIEW.pitchDownDeg);
+  level.add(leaning);
+  const object = new THREE.Group();
+  object.name = "cockpit";
+  object.add(level);
+
   let motion = restMotion();
+  let rollingMps = 0;
+  let drawn: Drawn | null = null;
   const pose = (): void => {
-    // To the right is a turn the other way about an axis that points up, and likewise for the lean.
-    const steer = about(uniforms.uSteer.value, steerPoint, steerAxis, -motion.steerRad);
-    const rig = about(uniforms.uRig.value, ground, TOWARDS_RIDER, -motion.rockRad);
-    // Out of the saddle the rider is higher and further forward, so the bars sit lower and nearer.
-    rig.premultiply(shift.makeTranslation(0, motion.bobM + motion.buzzM - 0.022 * motion.standing, 0.03 * motion.standing));
-    uniforms.uWheel.value.copy(steer).multiply(axle).multiply(turn.makeRotationAxis(ACROSS, -motion.wheelRad));
+    drawn?.pose(motion, rollingMps);
     leaning.rotation.z = -motion.leanRad;
   };
+  /** Gives the cockpit its shapes, once it is known whether the files are there. */
+  const dress = (state: RiderAssetState): void => {
+    if (state.status === "loading" || drawn) return;
+    drawn = state.status === "ready" ? real(light, options, picture, state.asset) : standIn(light, options, picture);
+    // Whoever shows the cockpit may have put it on a layer of its own before its shapes arrived.
+    for (const each of drawn.objects) each.layers.mask = object.layers.mask;
+    leaning.add(...drawn.objects);
+    pose();
+  };
+  riderAsset(dress);
   pose();
 
-  let rollingMps = 0;
   return {
     object,
     view: COCKPIT_VIEW,
     update(state) {
       motion = stepMotion(motion, state);
-      pose();
       if (!state.paused) rollingMps = Number.isFinite(state.speedMps) ? Math.max(state.speedMps, 0) : 0;
-      uniforms.uBlur.value = THREE.MathUtils.smoothstep(rollingMps, 1.5, 8);
+      pose();
       if (screen.update(state)) picture.needsUpdate = true;
     },
     dispose() {
-      mesh.geometry.dispose();
-      material.dispose();
+      forgetRiderAsset(dress);
+      drawn?.dispose();
       picture.dispose();
       object.removeFromParent();
     },

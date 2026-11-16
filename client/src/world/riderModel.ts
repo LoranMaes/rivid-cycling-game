@@ -1,9 +1,14 @@
 // Another rider on the road: a road bike and the person on it, drawn in two calls.
 //
-// Nothing here is loaded from a file. The shapes are made in riderModelGeometry.ts, the skeleton
-// and the pedalling in riderModelPose.ts, and the materials in riderModelShaders.ts. All riders
-// share the same two meshes (near and far); what differs between them is where their bones are and
-// the colours of their kit, both of which are uniforms.
+// The person and the bike are real meshes with real textures, read from files (riderAsset.ts,
+// built by tools/assets/riders.py) and coloured by riderShaders.ts. The skeleton and the pedalling
+// are in riderModelPose.ts. All riders share the same two meshes (near and far) and the same
+// pictures; what differs between them is where their bones are and the colours of their kit, both
+// of which are uniforms.
+//
+// The files take a moment to arrive. A rider made before then draws only its shadow and lamps,
+// and the rest appears when the files do. Should they be missing altogether, the simple shapes of
+// riderModelGeometry.ts and riderModelShaders.ts, which need no files, stand in.
 //
 //   const rider = createRiderModel(light, { jersey: "#d6332a" });
 //   scene.add(rider.object);
@@ -12,9 +17,11 @@
 
 import * as THREE from "three";
 import type { ModelLight } from "./modelLight";
+import { type RiderAsset, type RiderAssetState, forgetRiderAsset, riderAsset, riderGeometry } from "./riderAsset";
 import { buildOverlayGeometry, buildRiderGeometry } from "./riderModelGeometry";
 import { BIKE, BONE, BONE_COUNT, RIDER, type RiderPose, createMotion, createSolved, solvePose, stepMotion, writeBones } from "./riderModelPose";
 import { OVERLAY_FRAGMENT, OVERLAY_VERTEX, RIDER_FRAGMENT, RIDER_VERTEX, SHADOW_LIMBS } from "./riderModelShaders";
+import { RIDER_MESH_VERTEX, riderMeshFragment } from "./riderShaders";
 
 export type { RiderPose } from "./riderModelPose";
 export { RIDER_TRIANGLE_BUDGET } from "./riderModelGeometry";
@@ -22,6 +29,7 @@ export { RIDER_TRIANGLE_BUDGET } from "./riderModelGeometry";
 /** The colours of a rider's kit and bike, as CSS colours. Only the jersey is needed. */
 export interface RiderLook {
   jersey: string;
+  /** Only the simple stand-in shapes take this: real bib shorts are black. */
   shorts?: string;
   helmet?: string;
   frame?: string;
@@ -70,13 +78,31 @@ const scratchC = new THREE.Vector3();
 const scratchMatrix = new THREE.Matrix4();
 
 // The meshes are the same for every rider, so they are built once and kept while any rider exists.
-let shared: { full: THREE.BufferGeometry; low: THREE.BufferGeometry; overlay: THREE.BufferGeometry } | null = null;
+let shared: { overlay: THREE.BufferGeometry; standIn?: { full: THREE.BufferGeometry; low: THREE.BufferGeometry }; real?: { of: RiderAsset; near: THREE.BufferGeometry; far: THREE.BufferGeometry } } | null = null;
 let riders = 0;
 
 function shapes(): NonNullable<typeof shared> {
-  shared ??= { full: buildRiderGeometry("full"), low: buildRiderGeometry("low"), overlay: buildOverlayGeometry() };
+  shared ??= { overlay: buildOverlayGeometry() };
   return shared;
 }
+/** The simple shapes made from numbers: only built if the files turn out to be missing. */
+function standInShapes(): { full: THREE.BufferGeometry; low: THREE.BufferGeometry } {
+  const all = shapes();
+  all.standIn ??= { full: buildRiderGeometry("full"), low: buildRiderGeometry("low") };
+  return all.standIn;
+}
+function realShapes(asset: RiderAsset): { near: THREE.BufferGeometry; far: THREE.BufferGeometry } {
+  const all = shapes();
+  if (all.real?.of !== asset) {
+    all.real?.near.dispose();
+    all.real?.far.dispose();
+    all.real = { of: asset, near: riderGeometry(asset.meshes.near), far: riderGeometry(asset.meshes.far) };
+  }
+  return all.real;
+}
+
+/** The chain that passes for one turn of the cranks, in metres: fifty links. The pattern on it repeats every link, so it wraps unseen. */
+const CHAIN_PER_TURN_M = 50 * 0.0127;
 
 /** The parts of the bike that cast a shadow, as tubes between two points with a radius, in the bike's axes. */
 const seatTubeTop = BIKE.bb.clone().addScaledVector(BIKE.seatUp, 0.47);
@@ -99,8 +125,9 @@ if (FRAME_LIMBS.length + STEER_LIMBS.length + 6 !== SHADOW_LIMBS.low) throw new 
 let created = 0;
 
 export function createRiderModel(light: ModelLight, look: RiderLook = { jersey: "#d8362c" }): RiderModel {
-  const { full, low, overlay } = shapes();
+  const { overlay } = shapes();
   riders++;
+  const serial = created++;
 
   const bones = new Float32Array(BONE_COUNT * 16);
   const limbFrom = Array.from({ length: SHADOW_LIMBS.all }, () => new THREE.Vector4());
@@ -110,12 +137,25 @@ export function createRiderModel(light: ModelLight, look: RiderLook = { jersey: 
   const colour = () => ({ value: new THREE.Color() });
   const kit = { uJersey: colour(), uAccent: colour(), uShorts: colour(), uHelmet: colour(), uFrame: colour(), uSkin: colour() };
   const common = { ...light, uBones: { value: bones }, uSunlit: { value: 1 } };
+  // What only the real meshes take: the rider's skin over the picture's own, what they wear on their hands, how the chain and wheels blur.
+  const real = {
+    uSkinTint: { value: new THREE.Vector3(1, 1, 1) },
+    uGlove: { value: new THREE.Color(0.02, 0.021, 0.023) },
+    uTape: { value: new THREE.Color(0.016, 0.016, 0.017) },
+    uSleeves: { value: 0 },
+    // Some riders wear short-fingered gloves, some none.
+    uGloves: { value: serial % 3 === 1 ? 1 : 0 },
+    uChain: { value: 0 },
+    uBlur: { value: 0 },
+    tColour: { value: null as THREE.Texture | null },
+    tDetail: { value: null as THREE.Texture | null },
+    tKit: { value: null as THREE.Texture | null },
+    tMarks: { value: null as THREE.Texture | null },
+  };
+  let skinOfPicture: THREE.Color | null = null;
 
-  const bodyMaterial = new THREE.ShaderMaterial({
-    uniforms: { ...common, ...kit },
-    vertexShader: RIDER_VERTEX,
-    fragmentShader: RIDER_FRAGMENT,
-  });
+  /** Made when it is known which shapes will be drawn: the real ones or the stand-in. */
+  let bodyMaterial: THREE.ShaderMaterial | null = null;
   const overlayMaterial = new THREE.ShaderMaterial({
     uniforms: { ...common, uLimbFrom: { value: limbFrom }, uLimbTo: { value: limbTo }, uWheel: { value: wheels }, uBox: { value: box }, uSpin: { value: 0 } },
     vertexShader: OVERLAY_VERTEX,
@@ -155,9 +195,6 @@ export function createRiderModel(light: ModelLight, look: RiderLook = { jersey: 
 
   // three.js picks the level by the distance to the camera each time the scene is drawn.
   const levels = new THREE.LOD();
-  levels.addLevel(mesh(full, bodyMaterial), 0);
-  // A little slack, so a rider hovering at the switching distance does not flicker between shapes.
-  levels.addLevel(mesh(low, bodyMaterial), RIDER_LOW_DETAIL_M, 0.08);
   levels.matrixAutoUpdate = false;
   const cards = mesh(overlay, overlayMaterial);
   // After the road's own see-through things, before anything nearer.
@@ -166,7 +203,31 @@ export function createRiderModel(light: ModelLight, look: RiderLook = { jersey: 
   object.name = "rider";
   object.add(levels, cards);
 
-  const motion = createMotion(created++);
+  /** Gives the rider its body and bike, once it is known whether the files are there. */
+  const dress = (state: RiderAssetState): void => {
+    if (state.status === "loading" || bodyMaterial) return;
+    let near: THREE.BufferGeometry;
+    let far: THREE.BufferGeometry;
+    if (state.status === "ready") {
+      const { textures, skin } = state.asset;
+      ({ near, far } = realShapes(state.asset));
+      real.tColour.value = textures.colour;
+      real.tDetail.value = textures.detail;
+      real.tKit.value = textures.kit;
+      real.tMarks.value = textures.marks;
+      skinOfPicture = skin;
+      bodyMaterial = new THREE.ShaderMaterial({ uniforms: { ...common, ...kit, ...real }, vertexShader: RIDER_MESH_VERTEX, fragmentShader: riderMeshFragment(false) });
+    } else {
+      ({ full: near, low: far } = standInShapes());
+      bodyMaterial = new THREE.ShaderMaterial({ uniforms: { ...common, ...kit }, vertexShader: RIDER_VERTEX, fragmentShader: RIDER_FRAGMENT });
+    }
+    levels.addLevel(mesh(near, bodyMaterial), 0);
+    // A little slack, so a rider hovering at the switching distance does not flicker between shapes.
+    levels.addLevel(mesh(far, bodyMaterial), RIDER_LOW_DETAIL_M, 0.08);
+    setLook(currentLook);
+  };
+
+  const motion = createMotion(serial);
   const solved = createSolved();
   const point = new THREE.Vector3();
   // Two more points to work with, besides the one `setLimb` uses itself.
@@ -234,12 +295,16 @@ export function createRiderModel(light: ModelLight, look: RiderLook = { jersey: 
     hold(box[0], box[1], wheels[2]!.x, wheels[2]!.y, wheels[2]!.z, BIKE.wheelRadiusM);
     box[0].y = 0;
   };
+  let currentLook = look;
   const setLook = (next: RiderLook): void => {
+    currentLook = next;
     const jersey = kit.uJersey.value.setStyle(next.jersey);
     kit.uShorts.value.setStyle(next.shorts ?? DEFAULT_LOOK.shorts);
     kit.uHelmet.value.setStyle(next.helmet ?? DEFAULT_LOOK.helmet);
     kit.uFrame.value.setStyle(next.frame ?? DEFAULT_LOOK.frame);
-    kit.uSkin.value.setStyle(next.skin ?? DEFAULT_LOOK.skin);
+    const skin = kit.uSkin.value.setStyle(next.skin ?? DEFAULT_LOOK.skin);
+    // The picture of the skin has a colour of its own; the rider's is laid over it as the ratio of the two.
+    if (skinOfPicture) real.uSkinTint.value.set(skin.r / skinOfPicture.r, skin.g / skinOfPicture.g, skin.b / skinOfPicture.b);
     // The second colour of the jersey is chosen to stand out from the first: near white on a
     // dark or strong colour, near black on a pale one.
     const brightness = 0.2126 * jersey.r + 0.7152 * jersey.g + 0.0722 * jersey.b;
@@ -247,6 +312,7 @@ export function createRiderModel(light: ModelLight, look: RiderLook = { jersey: 
     else kit.uAccent.value.setRGB(0.72, 0.72, 0.7);
   };
   setLook(look);
+  riderAsset(dress);
 
   return {
     object,
@@ -256,15 +322,20 @@ export function createRiderModel(light: ModelLight, look: RiderLook = { jersey: 
       placeShadow();
       common.uSunlit.value = Math.min(Math.max(state.sunlit ?? 1, 0), 1);
       overlayMaterial.uniforms.uSpin!.value = state.speedMps / BIKE.wheelRadiusM;
+      real.uChain.value = (motion.crankRad / (Math.PI * 2)) * CHAIN_PER_TURN_M;
+      real.uBlur.value = THREE.MathUtils.smoothstep(Math.abs(state.speedMps), 1.5, 8);
     },
     setLook,
     dispose() {
+      forgetRiderAsset(dress);
       object.removeFromParent();
-      bodyMaterial.dispose();
+      bodyMaterial?.dispose();
       overlayMaterial.dispose();
       if (--riders === 0 && shared) {
-        shared.full.dispose();
-        shared.low.dispose();
+        shared.standIn?.full.dispose();
+        shared.standIn?.low.dispose();
+        shared.real?.near.dispose();
+        shared.real?.far.dispose();
         shared.overlay.dispose();
         shared = null;
       }

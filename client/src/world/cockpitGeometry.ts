@@ -1,4 +1,6 @@
-// The shapes of the rider's own bike and hands, as plain numbers.
+// The simple shapes of the rider's own bike and hands, as plain numbers. They stand in for the real
+// meshes (riderAsset.ts, cockpitRig.ts) when those files cannot be had; where the eye sits relative
+// to the bars (`EYE_TO_BAR`) is decided here for both.
 //
 // Everything is at its real size, in metres, and laid out first in the bike's own space: the
 // centre of the handlebar where the stem holds it is the origin, x is to the rider's right, y is

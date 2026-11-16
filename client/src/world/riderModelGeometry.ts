@@ -1,4 +1,5 @@
-// The shapes of a rider and a road bike, made from numbers: there is no model file.
+// The simple shapes of a rider and a road bike, made from numbers. They stand in for the real
+// meshes (riderAsset.ts) when those files cannot be had, and need no file themselves.
 //
 // Nearly everything is a "sweep": a rounded cross-section carried along a path, the way a limb, a
 // frame tube, a tyre or a saddle is shaped. Each sweep belongs to one bone of `riderModelPose.ts`

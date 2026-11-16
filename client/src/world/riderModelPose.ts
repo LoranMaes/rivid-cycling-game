@@ -51,8 +51,11 @@ export const BONE = {
   shinR: 15,
   footL: 16,
   footR: 17,
+  // A pedal turns with the shoe clipped into it, and stays on its crank when that foot is put down.
+  pedalL: 18,
+  pedalR: 19,
 } as const;
-export const BONE_COUNT = 18;
+export const BONE_COUNT = 20;
 
 /**
  * A point given the way a bike is drawn, seen from its right side: metres ahead of the bottom
@@ -331,7 +334,7 @@ const X_AXIS = new THREE.Vector3(1, 0, 0);
 const Z_AXIS = new THREE.Vector3(0, 0, 1);
 /** Knees track straight ahead; elbows hang down, out and a little back. */
 const KNEE_POLE = new THREE.Vector3(0, 0.15, -1).normalize();
-const ELBOW_POLE = [new THREE.Vector3(-0.5, -0.8, 0.3).normalize(), new THREE.Vector3(0.5, -0.8, 0.3).normalize()] as const;
+export const ELBOW_POLE = [new THREE.Vector3(-0.5, -0.8, 0.3).normalize(), new THREE.Vector3(0.5, -0.8, 0.3).normalize()] as const;
 
 /** How the bike and rider stand when stopped: leant onto the left foot, toes on the road. */
 const STOP = {
@@ -355,7 +358,7 @@ const one = new THREE.Vector3(1, 1, 1);
 const euler = new THREE.Euler();
 
 /** A turn about a point: into = move to the point, turn, move back. */
-function turnAbout(into: THREE.Matrix4, pivot: THREE.Vector3, turn: THREE.Quaternion): THREE.Matrix4 {
+export function turnAbout(into: THREE.Matrix4, pivot: THREE.Vector3, turn: THREE.Quaternion): THREE.Matrix4 {
   into.makeRotationFromQuaternion(turn);
   v.copy(pivot).applyMatrix4(into);
   return into.setPosition(pivot.x - v.x, pivot.y - v.y, pivot.z - v.z);
@@ -365,7 +368,7 @@ function turnAbout(into: THREE.Matrix4, pivot: THREE.Vector3, turn: THREE.Quater
  * Axes for a limb bone: its own y runs from one joint to the next, its z faces `front`, and x is
  * what is left, so that the same shape can be used whichever way the limb points.
  */
-function limbAxes(into: THREE.Matrix4, from: THREE.Vector3, to: THREE.Vector3, front: THREE.Vector3): void {
+export function limbAxes(into: THREE.Matrix4, from: THREE.Vector3, to: THREE.Vector3, front: THREE.Vector3): void {
   const y = v.subVectors(to, from).normalize();
   const z = v2.copy(front).addScaledVector(y, -front.dot(y)).normalize();
   const x = v3.crossVectors(y, z);
@@ -441,6 +444,7 @@ export function solvePose(input: PoseInput, into: Solved): Solved {
     const axle = legAxle(legRad, side, pick(joints.axleL, joints.axleR));
     const foot = bone(pick(BONE.footL, BONE.footR));
     footOnPedal(foot, axle, footPitch(legRad));
+    bone(pick(BONE.pedalL, BONE.pedalR)).copy(foot);
 
     const hip = pick(joints.hipL, joints.hipR).copy(RIDER.hip).setX(side * RIDER.hipOutM).applyMatrix4(pelvis);
     if (!right && input.footDown > 0) placeFootOnRoad(foot, hip, lean, input);
