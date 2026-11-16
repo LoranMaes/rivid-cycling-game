@@ -13,6 +13,7 @@ import {
   stepMotion,
 } from "./cockpitMotion";
 import { computerReadout } from "./cockpitScreen";
+import { COCKPIT_VERTEX } from "./cockpitShader";
 
 const riding: CockpitState = {
   timeS: 0,
@@ -306,5 +307,15 @@ describe("the cockpit in a scene", () => {
     cockpit.update({ ...riding, timeS: 5, paused: true });
     expect(snapshot()).toBe(held);
     cockpit.dispose();
+  });
+});
+
+describe("where the bike is drawn", () => {
+  it("is worked out from the eye, not from the island's far corner", () => {
+    // Kilometres from the world's origin a 32-bit position is good to half a millimetre, and the
+    // computer's glass and its screen are closer together than that: placed in the world's own
+    // coordinates they fight over which is in front.
+    expect(COCKPIT_VERTEX).toMatch(/gl_Position = projectionMatrix \* modelViewMatrix \* vec4\(p, 1\.0\);/);
+    expect(COCKPIT_VERTEX).not.toMatch(/gl_Position = projectionMatrix \* viewMatrix/);
   });
 });

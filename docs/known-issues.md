@@ -65,12 +65,12 @@ Nobody has ridden any of this on a real trainer, and nobody has listened to the 
   notarisation, Windows, the Intel build, the release workflow and a real update have never been
   run. Unsigned builds do not auto-update. The app's update prompt can appear in the middle of a
   ride. The app reaches a relay on this computer only (`RELAY_ORIGINS` in `desktop/src/config.js`).
-- **Plants:** 43,150 of them (dry grass, bushes, succulents, iceplant, dead wood, shrubs, a few
-  trees), costing 0.03 to 0.39 ms a frame. Judged from stills only, never in motion, so shimmer and
+- **Plants:** 81,444 of them (dry grass, bushes, succulents, iceplant, dead wood, shrubs, a few
+  trees), costing up to about 0.7 ms a frame. The strip beside the road is the thickest, and grass and succulents grow there even through lava; away from it the lava and the upper climb stay bare. Judged from stills only, never in motion, so shimmer and
   the wind's sway are unseen. The leafy tree changes visibly between its near and far form at 45 to
   60 m. Far plants are flat pictures and can be made out as such from a hairpin above. The scans
   are small plants enlarged up to 3.8 times; the trees are only 2.4 to 3.7 m. Iceplant reads as
-  dark patches from afar. The lava stretches and the upper climb are as bare as before, by design.
+  dark patches from afar. The plants are dark on dark ground and easy to miss under cloud; whether there should be more, or lighter ones, is a matter of taste (the knobs are `per_m2`, `verge` and `pioneer` in `tools/world/flora.py` and `tone` in `floraLod.ts`).
   Plants lean with a fixed wind direction, not the day's. One or two shapes per kind. There are no
   kilometre stones, signs, walls, birds or animals yet. The plants' shader repeats the far-shadow
   sums of `shaders.ts`: change one, change the other. `world:flora` must be run again after every

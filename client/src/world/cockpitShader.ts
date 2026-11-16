@@ -62,7 +62,9 @@ void main() {
   vPaint2 = aPaint2;
   vMisc = aMisc;
   vMisc2 = aMisc2;
-  gl_Position = projectionMatrix * viewMatrix * world;
+  // From the eye, not by way of the world: the bike hangs from the camera, so this keeps its
+  // fractions of a millimetre however far the island's origin is.
+  gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
 }
 `;
 

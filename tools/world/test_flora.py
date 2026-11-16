@@ -30,10 +30,28 @@ def place(count: int = 1, **values: float) -> dict[str, np.ndarray]:
 
 
 class TestGrowth:
-    def test_nothing_grows_on_fresh_lava(self) -> None:
+    def test_nothing_grows_on_fresh_lava_away_from_the_road(self) -> None:
         for species in flora.SPECIES:
             assert flora.growth(species, place(lava=0.9))[0] == 0
+            assert flora.growth(species, place(lava=0.9, road_m=flora.ROADSIDE_M + 1))[0] == 0
             assert flora.growth(species, place(lava=0.0, height_m=20.0))[0] > 0
+
+    def test_grass_and_succulents_take_hold_beside_the_road_even_through_lava(self) -> None:
+        # Where the road was built the lava is broken and holds dust and the road's run-off.
+        beside = place(lava=0.9, road_m=7.0)
+        holding = {species.name for species in flora.SPECIES if flora.growth(species, beside)[0] > 0}
+        assert holding == {"grass-tall", "grass-low", "succulent-a", "succulent-b"}
+        for name in holding:
+            # Thinner than on good ground beside the road, but there.
+            ratio = flora.growth(BY_NAME[name], beside)[0] / flora.growth(BY_NAME[name], place(road_m=7.0))[0]
+            assert 0.15 < ratio < 0.6, name
+
+    def test_the_roadside_is_the_thickest_strip(self) -> None:
+        # What the rider passes within arm's reach is what makes the island look alive.
+        for name in ("grass-tall", "grass-low"):
+            assert flora.growth(BY_NAME[name], place(road_m=6.5))[0] > 4 * flora.growth(BY_NAME[name], place(road_m=30.0))[0], name
+        for name in ("bush-a", "bush-b", "succulent-a", "succulent-b"):
+            assert flora.growth(BY_NAME[name], place(road_m=8.0))[0] > 1.8 * flora.growth(BY_NAME[name], place(road_m=30.0))[0], name
 
     def test_dusty_ground_and_hollows_grow_more(self) -> None:
         bush = BY_NAME["bush-a"]
@@ -248,9 +266,12 @@ class TestPlacement:
         assert len(self.plants["x"]) > 200
         assert np.abs(self.plants["z"]).min() >= 4.5
 
-    def test_the_lava_half_is_bare(self) -> None:
+    def test_the_lava_half_is_bare_but_for_the_roadside(self) -> None:
         # The map blends over a few metres at the edge of the flow.
-        assert np.sum(self.plants["x"] > 215) == 0
+        on_lava = self.plants["x"] > 215
+        away = np.abs(self.plants["z"]) > flora.ROADSIDE_M
+        assert np.sum(on_lava & away) == 0
+        assert np.sum(on_lava & ~away) > 20
         assert np.sum(self.plants["x"] < 185) > 200
 
     def test_plants_stand_on_the_ground(self) -> None:

@@ -60,6 +60,10 @@ SIGHT_EVERY_M = 3.0
 SIGHT_SAMPLE_M = 2.5
 # Plants shorter than this hide nothing from a rider.
 LOW_M = 0.55
+# The strip beside the road, from its centreline. Building the road broke the ground there, and the
+# asphalt sheds what rain there is onto it: it is the greenest strip on the island, and the one the
+# rider passes within arm's reach.
+ROADSIDE_M = 16.0
 
 
 @dataclass(frozen=True)
@@ -93,17 +97,19 @@ class Species:
     # How large its drifts are, metres, and how much of the ground they leave bare (0..1).
     drift_m: float = 70.0
     bare: float = 0.55
-    # Follows the road: 1 for something that grows along the verge.
+    # Follows the road: how many times thicker it grows beside it, less one, over 1.6.
     verge: float = 0.0
+    # Takes hold in broken lava beside the road: the share of its growth on good ground it keeps there.
+    pioneer: float = 0.0
 
 
 SPECIES = [
-    Species("grass-tall", 0.50, (0.7, 1.35), 0.25, 0.14, 5.0, 60.0, 3.0, 0.9, dust=0.8, hollow=0.6, rocks=1.0, steepest=0.4, hardy=0.6, drift_m=60, bare=0.5, verge=0.6),
-    Species("grass-low", 0.19, (0.8, 1.5), 0.25, 0.17, 4.75, 45.0, 4.0, 0.8, dust=0.7, hollow=0.4, rocks=0.8, steepest=0.45, hardy=0.8, drift_m=45, bare=0.45, verge=1.0),
-    Species("bush-a", 0.45, (1.3, 2.3), 0.3, 0.04, 6.5, 130.0, 1.8, 1.8, dust=1.0, hollow=0.8, steepest=0.3, hardy=0.3, drift_m=110, bare=0.55),
-    Species("bush-b", 0.42, (1.2, 2.1), 0.25, 0.04, 6.2, 130.0, 1.8, 1.6, dust=1.0, hollow=0.6, steepest=0.35, hardy=0.4, drift_m=90, bare=0.55),
-    Species("succulent-a", 0.15, (1.5, 2.7), 0.25, 0.03, 5.6, 55.0, 2.2, 0.9, dust=0.5, hollow=0.2, rocks=1.4, steepest=0.5, hardy=0.9, drift_m=50, bare=0.6),
-    Species("succulent-b", 0.18, (1.4, 2.4), 0.2, 0.026, 5.6, 55.0, 2.0, 0.8, dust=0.5, hollow=0.2, rocks=1.4, steepest=0.5, hardy=0.9, drift_m=40, bare=0.6),
+    Species("grass-tall", 0.50, (0.7, 1.35), 0.25, 0.14, 5.0, 60.0, 3.0, 0.9, dust=0.8, hollow=0.6, rocks=1.0, steepest=0.4, hardy=0.6, drift_m=60, bare=0.5, verge=2.4, pioneer=0.3),
+    Species("grass-low", 0.19, (0.8, 1.5), 0.25, 0.17, 4.75, 45.0, 4.0, 0.8, dust=0.7, hollow=0.4, rocks=0.8, steepest=0.45, hardy=0.8, drift_m=45, bare=0.45, verge=3.0, pioneer=0.35),
+    Species("bush-a", 0.45, (1.3, 2.3), 0.3, 0.04, 6.5, 130.0, 1.8, 1.8, dust=1.0, hollow=0.8, steepest=0.3, hardy=0.3, drift_m=110, bare=0.55, verge=0.7),
+    Species("bush-b", 0.42, (1.2, 2.1), 0.25, 0.04, 6.2, 130.0, 1.8, 1.6, dust=1.0, hollow=0.6, steepest=0.35, hardy=0.4, drift_m=90, bare=0.55, verge=0.7),
+    Species("succulent-a", 0.15, (1.5, 2.7), 0.25, 0.03, 5.6, 55.0, 2.2, 0.9, dust=0.5, hollow=0.2, rocks=1.4, steepest=0.5, hardy=0.9, drift_m=50, bare=0.6, verge=0.8, pioneer=0.4),
+    Species("succulent-b", 0.18, (1.4, 2.4), 0.2, 0.026, 5.6, 55.0, 2.0, 0.8, dust=0.5, hollow=0.2, rocks=1.4, steepest=0.5, hardy=0.9, drift_m=40, bare=0.6, verge=0.8, pioneer=0.4),
     Species("iceplant", 0.08, (2.2, 3.8), 0.3, 0.07, 5.3, 50.0, 4.0, 0.9, dust=0.6, hollow=0.0, coast=1.0, steepest=0.25, drift_m=55, bare=0.6),
     Species("branch", 0.44, (0.9, 1.5), 0.2, 0.004, 6.0, 60.0, 1.0, 1.0, dust=0.6, hollow=1.0, steepest=0.3, hardy=0.2, drift_m=80, bare=0.5),
     Species("shrub", 0.73, (1.1, 1.7), 0.45, 0.007, 7.5, 160.0, 1.5, 2.5, dust=0.9, hollow=1.6, steepest=0.25, drift_m=120, bare=0.6),
@@ -301,9 +307,13 @@ def growth(species: Species, place: dict[str, np.ndarray]) -> np.ndarray:
 
     `place` holds, per point: lava, cinder, dust, hollow, slope (all 0..1), height_m, road_m, rock (0..1).
     """
-    bare_lava = smoothstep(0.18, 0.5, place["lava"])
+    roadside = smoothstep(ROADSIDE_M, 6.0, place["road_m"])
+    # Fresh lava is bare, but for the pioneers in the broken strip beside the road.
+    bare_lava = smoothstep(0.18, 0.5, place["lava"]) * (1 - species.pioneer * roadside)
     soil = 0.1 + species.dust * place["dust"] + species.hollow * place["hollow"]
     soil = soil / (0.1 + species.dust + species.hollow * 0.5)
+    # The strip holds dust of its own, whatever the ground it was cut through.
+    soil = np.maximum(soil, 1.2 * species.pioneer * roadside)
     # Thinning with height: gone by the rim, though the hardiest hang on in ones and twos.
     high = np.clip(1 - (place["height_m"] - 60) / 500, 0, 1) ** 1.6
     high = high + species.hardy * (0.045 - high) * smoothstep(250, 560, place["height_m"])
@@ -312,7 +322,7 @@ def growth(species: Species, place: dict[str, np.ndarray]) -> np.ndarray:
     slope = 1 - smoothstep(species.steepest * 0.6, species.steepest, place["slope"])
     sheltered = 1 + species.rocks * 2.2 * place["rock"]
     # What grows along the verge is thickest in its first few metres, where the road sheds its rain.
-    verge = 1 + species.verge * 1.6 * smoothstep(11, 5, place["road_m"])
+    verge = 1 + species.verge * 1.6 * roadside
     # Further out there is less of everything: nobody sees it, and the eye should be drawn to the road.
     far = 1 - 0.65 * smoothstep(species.furthest_m * 0.35, species.furthest_m, place["road_m"])
     allowed = (place["road_m"] >= species.nearest_m) & (place["road_m"] <= species.furthest_m)
@@ -500,7 +510,10 @@ def place_plants(world: World) -> dict[str, np.ndarray]:
         place = describe(world, noise, rock_tree, rock_size, x, z, tried["road_m"])
         # A clump lives or dies as one: one throw of the dice for all of it, against how well the
         # kind grows where each plant would stand and whether the clump lies in one of its drifts.
-        grown = growth(species, place) * drifts(tried["middle_x"], tried["middle_z"], species, SEED + index * 10)
+        pattern = drifts(tried["middle_x"], tried["middle_z"], species, SEED + index * 10)
+        # Drifts leave half the island bare; beside the road, what follows the road is never quite absent.
+        pattern = np.maximum(pattern, 0.4 * min(species.verge, 1.0) * smoothstep(ROADSIDE_M, 6.0, place["road_m"]))
+        grown = growth(species, place) * pattern
         grown = np.where(place["rock"] < 0, 0.0, grown)
         dice = rng.uniform(0, 1, int(tried["clump"].max()) + 1 if len(x) else 0)
         keep = dice[tried["clump"]] < grown * clump_chance(species)
