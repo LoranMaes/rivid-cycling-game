@@ -1,7 +1,7 @@
 export const hero = {
-  title: "Ride a world that looks real.",
-  lede: "A photorealistic indoor cycling game, drawn live on your computer. Your smart trainer feels every gradient.",
-  chips: ["500 founding places at €69 a year", "Built for Bluetooth smart trainers (FTMS)", "Ride files for Strava and Garmin Connect"],
+  title: "Riding indoors deserves a world worth looking at.",
+  lede: "Rivid is the indoor cycling game that looks like the real thing. Get on your smart trainer and ride roads you'll want to come back to.",
+  chips: ["500 founding places at €69 a year", "Works with your smart trainer", "Rides go straight to Strava"],
   card: {
     route: "Volcano climb",
     toTop: "to the top",

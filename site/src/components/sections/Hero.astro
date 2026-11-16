@@ -37,7 +37,7 @@ const chipIcons = ["check", "bluetooth", "upload"] as const;
 
     <div class="mt-auto grid gap-10 px-[clamp(1.25rem,0.5rem+3.5vw,4.5rem)] pt-32 pb-[clamp(1.5rem,0.8rem+3vw,4rem)] lg:grid-cols-[minmax(0,1fr)_auto] lg:items-end">
       <div class="max-w-[52rem]">
-        <Heading level={1} id="hero-title" class="max-w-[13ch] text-ink"><RevealWords text={hero.title} /></Heading>
+        <Heading level={1} id="hero-title" size="xl" class="max-w-[17ch] text-ink"><RevealWords text={hero.title} /></Heading>
         <p class="intro mt-6 max-w-[36rem] text-step-1 text-ink/85" style="--intro: 2">{hero.lede}</p>
         <div id="early-access" class="intro mt-8 scroll-mt-40" style="--intro: 3">
           <EmailForm tag="hero" tone="glass" />

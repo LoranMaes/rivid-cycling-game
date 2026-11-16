@@ -17,7 +17,7 @@ export const plans: Plan[] = [
     priceEur: 9.99,
     period: "month",
     blurb: "Cancel any month.",
-    includes: ["The whole island, both roads", "Every update", "Strava and Garmin files"],
+    includes: ["Every world and every road", "Every update", "Rides straight to Strava"],
     highlighted: false,
   },
   {

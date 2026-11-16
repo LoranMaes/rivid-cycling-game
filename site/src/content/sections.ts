@@ -7,6 +7,8 @@ export interface CountFact {
   value: number;
   decimals: number;
   unit: string;
+  /** The unit goes before the number, as with euros. */
+  prefix?: boolean;
   label: string;
 }
 
@@ -14,11 +16,11 @@ export const sections = {
   whatItIs: {
     /** Written to be quoted on its own; it lights up word by word as it scrolls past. */
     statement:
-      "Rivid is an indoor cycling game. You ride a real-looking island, drawn live as you pedal, and your smart trainer feels every metre of the road.",
+      "Rivid turns your indoor training into a ride through a world that looks real, and you feel every climb through your own trainer.",
     numbers: [
-      { value: facts.islandKm, decimals: 0, unit: "km", label: "of island to ride" },
-      { value: facts.climb.climbM, decimals: 0, unit: "m", label: "up the volcano" },
-      { value: facts.climb.maxGradePct, decimals: 1, unit: "%", label: "at the steepest" },
+      { value: facts.islandKm, decimals: 0, unit: "km", label: "of island in the first world" },
+      { value: facts.climb.climbM, decimals: 0, unit: "m", label: "of climbing, if you want it" },
+      { value: 9.99, decimals: 2, unit: "€", prefix: true, label: "a month" },
     ] satisfies CountFact[],
     /** The hard facts, for search and AI engines (llms.txt) rather than the page. */
     specs: [
@@ -33,10 +35,10 @@ export const sections = {
       { label: "At launch", value: "A desktop app for macOS and Windows" },
     ],
   },
-  features: { title: "Built to make the trainer feel like the road" },
+  features: { title: "Everything a good ride needs" },
   routes: {
-    title: "Two roads on one island",
-    lede: "Ride the coast, or turn for the volcano.",
+    title: "Start with an island",
+    lede: "An easy coast road and a proper climb. More worlds are on the way.",
     alts: {
       loop: "Riding the coastal loop at golden hour, the sea along the right and lava fields on both sides.",
       climb: "Riding the volcano climb towards a hairpin, red cinder cones on the skyline.",

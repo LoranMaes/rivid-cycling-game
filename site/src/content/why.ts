@@ -1,7 +1,7 @@
 export const why = {
-  quote: "Riding indoors deserves a world worth looking at.",
+  quote: "We built the indoor ride we wanted.",
   paragraphs: [
-    "The first virtual worlds showed that an evening on the trainer could feel like a ride. They were drawn for the computers of their day, and video apps can only replay a road.",
-    "Today a computer can draw a real-looking world live. So we built one: ride it the way you ride outside, at a fair price, with more roads and riding together to come.",
+    "Indoor riding got good: smart trainers, big communities, a ride whenever you want one. But most virtual worlds still look like a video game, and video routes can't let you leave the road.",
+    "So we made Rivid: a world that looks real, that you ride however you like, at a fair price. One island to start, many more worlds to come, and soon friends to ride with.",
   ],
 } as const;

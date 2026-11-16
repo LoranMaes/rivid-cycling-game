@@ -6,10 +6,10 @@ export const site = {
   url: new URL("/", import.meta.env.SITE).href,
   title: "Rivid · The photorealistic indoor cycling game",
   description:
-    "Ride a photorealistic island, rendered in real time, on your smart trainer. The road's gradient goes to your trainer. From €9.99 a month. Join early access.",
+    "Rivid is the indoor cycling game that looks like the real thing. Ride photorealistic worlds on your smart trainer and feel every climb. From €9.99 a month. Join early access.",
   /** One sentence that defines Rivid, written to be quoted on its own. */
   definition:
-    "Rivid is an indoor cycling game in which you ride a photorealistic, real-time rendered volcanic island on your smart trainer, and the gradient of the road under your wheels is sent to the trainer.",
+    "Rivid is an indoor cycling game in which you ride photorealistic worlds on your smart trainer, and your trainer feels every climb of the road; the first world is a volcanic island with a coast road and a climb.",
   contactEmail: "info@loranmaes.be",
   legal: {
     owner: "Loran Maes, sole proprietorship (eenmanszaak), Belgium",

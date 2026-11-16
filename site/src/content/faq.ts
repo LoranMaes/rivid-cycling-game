@@ -8,17 +8,17 @@ export const faqs: Faq[] = [
   {
     question: "What is Rivid?",
     answer:
-      "Rivid is an indoor cycling game in which you ride a photorealistic, real-time rendered volcanic island on your smart trainer, and the gradient of the road under your wheels is sent to the trainer.",
+      "Rivid is an indoor cycling game in which you ride photorealistic worlds on your smart trainer, and your trainer feels every climb of the road. The first world is a volcanic island; more are on the way.",
   },
   {
     question: "Is Rivid a video of real roads?",
     answer:
-      "No. Rivid draws the island live on your computer, so you choose your road at the junction, the light follows your clock and the picture stays smooth at any speed. Video apps play back footage filmed on a real road.",
+      "No. Rivid is a game world, so you choose where to ride, the light changes with your day and the picture stays smooth at any speed. Video apps play back footage filmed on one road.",
   },
   {
     question: "Which smart trainers work with Rivid?",
     answer:
-      "Rivid is built for Bluetooth smart trainers that support FTMS, the standard most current smart trainers use. It sends the road's gradient to your trainer, up to the steepest grade the trainer can simulate.",
+      "Most smart trainers from the last few years: Rivid connects over Bluetooth using FTMS, the standard they share. Your trainer gets harder on climbs and easier on descents, as far as it can simulate.",
   },
   {
     question: "Do I need a power meter to ride Rivid?",

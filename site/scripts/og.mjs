@@ -26,13 +26,13 @@ const og = page(
   `<img class="bg" src="${url("src/assets/renders/hero.jpg")}">
    <div class="shade"></div>
    <div class="logo">${mark}<span>Rivid</span></div>
-   <h1>Ride a world that looks real.</h1>
+   <h1>Riding indoors deserves a world worth looking at.</h1>
    <p>The photorealistic indoor cycling game · Early access open</p>`,
   `.bg { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 50% 60%; }
    .shade { position: absolute; inset: 0; background: linear-gradient(180deg, rgb(14 31 43 / 0.05) 30%, rgb(14 31 43 / 0.85) 100%); }
    .logo { position: absolute; left: 64px; top: 56px; display: flex; align-items: center; gap: 14px; font-size: 40px; font-weight: 800; font-variation-settings: "wdth" 125; letter-spacing: -0.04em; }
    .logo svg { width: 58px; height: 58px; }
-   h1 { position: absolute; left: 64px; right: 64px; bottom: 112px; font-size: 76px; line-height: 0.95; font-weight: 800; font-variation-settings: "wdth" 125; letter-spacing: -0.04em; text-wrap: balance; }
+   h1 { position: absolute; left: 64px; right: 64px; bottom: 112px; font-size: 64px; line-height: 0.98; font-weight: 800; font-variation-settings: "wdth" 125; letter-spacing: -0.04em; text-wrap: balance; }
    p { position: absolute; left: 64px; bottom: 58px; font-size: 26px; font-weight: 500; opacity: 0.85; }`,
 );
 

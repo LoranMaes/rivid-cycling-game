@@ -11,7 +11,7 @@ export interface Lane {
 export const compare = {
   title: "The real look of video. The freedom of a game.",
   lede: "Until now you had to pick one.",
-  qualities: ["Looks like a real place", "Drawn live, smooth at any speed", "Choose your road as you ride", "Light follows your clock"],
+  qualities: ["Looks like a real place", "Smooth at any speed", "Go wherever you want", "Light that changes with your day"],
   lanes: [
     { id: "cartoon", name: "Cartoon-style worlds", answers: [false, true, true, false] },
     { id: "video", name: "Filmed video routes", answers: [true, false, false, false] },

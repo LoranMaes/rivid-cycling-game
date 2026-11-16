@@ -19,10 +19,11 @@ const format = (value: number, decimals: number) => value.toFixed(decimals);
           <div class="flex flex-col-reverse gap-2">
             <dt class="text-step-0 text-ink-muted">{number.label}</dt>
             <dd class="flex items-baseline gap-[0.2em]">
+              {number.prefix && <span class="text-step-2 font-bold text-ink-muted">{number.unit}</span>}
               <span class="font-wide text-step-6 leading-none font-extrabold tracking-[-0.04em] text-accent tabular-nums" data-count={number.value} data-decimals={number.decimals}>
                 {format(number.value, number.decimals)}
               </span>
-              <span class="text-step-2 font-bold text-ink-muted">{number.unit}</span>
+              {!number.prefix && <span class="text-step-2 font-bold text-ink-muted">{number.unit}</span>}
             </dd>
           </div>
         ))
