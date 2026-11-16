@@ -33,6 +33,16 @@ describe("cameraPose", () => {
     expect(pose.position[2]).toBeCloseTo(LANE_OFFSET_M, 3); // heading east, right is south (+z)
   });
 
+  it("keeps to the right for the way it is going, so a rider coming back is on the other side of the road", () => {
+    const out = cameraPose(road(), riding(50, 8, 1));
+    const back = cameraPose(road(), riding(50, 8, -1));
+    expect(out.position[2]).toBeCloseTo(LANE_OFFSET_M, 3);
+    expect(back.position[2]).toBeCloseTo(-LANE_OFFSET_M, 3);
+    // And looks the way it rides: west.
+    expect(back.lookAt[0]).toBeLessThan(back.position[0] - 5);
+    expect(back.lookAt[2]).toBeCloseTo(-LANE_OFFSET_M, 3);
+  });
+
   it("looks ahead along the road", () => {
     const pose = cameraPose(road(), riding(50, 8));
     expect(pose.lookAt[0]).toBeGreaterThan(pose.position[0] + 5);

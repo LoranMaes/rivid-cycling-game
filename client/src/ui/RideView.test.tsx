@@ -13,8 +13,8 @@ import type { RiderState } from "../multiplayer/protocol";
 import type { Peer, RosterEntry, Session } from "../multiplayer/session";
 import { DEFAULT_SETTINGS } from "../settings/settings";
 import type { WorldData } from "../world/loadWorld";
-import { type CameraPose, carryOver, easeFrom, SETTLE_S } from "../ride/camera";
-import { type RideResult, RideView, settleView } from "./RideView";
+import { type CameraPose, carryOver, easeFrom, SETTLE_S, TURN_ROUND_S } from "../ride/camera";
+import { type RideResult, RideView, settleSeconds, settleView } from "./RideView";
 import { createFakeLink, emptyState, type FakeLink } from "./testing/fakeLink";
 import { WEATHER_PRESETS } from "../world/weather";
 
@@ -326,9 +326,23 @@ describe("the view settling onto another road", () => {
     const before = looking(0, 0, 121);
     const after = looking(-2, -2, -59);
     const carry = carryOver(before, after);
-    const during = Array.from({ length: 91 }, (_, i) => (i / 90) * SETTLE_S);
+    // A turn right round is given longer than a fork, so the island does not spin past.
+    const overS = settleSeconds(before, after);
+    const during = Array.from({ length: 91 }, (_, i) => (i / 90) * overS);
     /** The new road's own view a while later: the rider has moved on along it. */
     const onward = (sinceS: number): CameraPose => looking(-2 - sinceS * 7, -2 - sinceS * 4, -59);
+
+    it("takes longer the further the head has to turn", () => {
+      expect(settleSeconds(looking(0, 0, 90), looking(1, 0.5, 70))).toBe(SETTLE_S);
+      expect(settleSeconds(looking(0, 0, 90), looking(1, 0.5, 40))).toBe(SETTLE_S);
+      expect(overS).toBeCloseTo(TURN_ROUND_S, 6);
+      const rightAngle = settleSeconds(looking(0, 0, 0), looking(1, 1, 120));
+      expect(rightAngle).toBeGreaterThan(SETTLE_S);
+      expect(rightAngle).toBeLessThan(TURN_ROUND_S);
+      // The same whichever way round.
+      expect(settleSeconds(looking(0, 0, 0), looking(1, 1, -120))).toBeCloseTo(rightAngle, 6);
+      expect(TURN_ROUND_S).toBeGreaterThanOrEqual(4.5);
+    });
 
     it("starts from the view the rider had", () => {
       const first = settleView(after, before, carry, 0);
@@ -342,25 +356,33 @@ describe("the view settling onto another road", () => {
       // moment the view would be the tarmac, seen from above.
       const straightAcross = Math.min(...during.map((sinceS) => ahead(easeFrom(onward(sinceS), carry, sinceS))));
       expect(straightAcross).toBeLessThan(2);
-      for (const sinceS of during) expect(ahead(settleView(onward(sinceS), before, carry, sinceS))).toBeGreaterThan(13);
+      for (const sinceS of during) expect(ahead(settleView(onward(sinceS), before, carry, sinceS, overS))).toBeGreaterThan(13);
     });
 
-    it("turns steadily one way round, in steps the eye can follow", () => {
-      let last = bearingOf(settleView(onward(0), before, carry, 0));
+    it("turns steadily one way round, slowly enough to follow", () => {
+      let last = bearingOf(settleView(onward(0), before, carry, 0, overS));
       let turned = 0;
+      let fastest = 0;
       for (const sinceS of during.slice(1)) {
-        const now = bearingOf(settleView(onward(sinceS), before, carry, sinceS));
+        const now = bearingOf(settleView(onward(sinceS), before, carry, sinceS, overS));
         const step = ((now - last + 540) % 360) - 180;
-        expect(Math.abs(step)).toBeLessThan(6);
+        fastest = Math.max(fastest, Math.abs(step) / (overS / 90));
         turned += step;
         last = now;
       }
       expect(Math.abs(turned)).toBeCloseTo(180, 0);
+      // Degrees a second at its quickest. In a second and a half it was over 220.
+      expect(fastest).toBeLessThan(75);
+    });
+
+    it("is still turning after the time a fork takes", () => {
+      const midway = bearingOf(settleView(onward(SETTLE_S), before, carry, SETTLE_S, overS));
+      expect(Math.abs(((midway - -59 + 540) % 360) - 180)).toBeGreaterThan(60);
     });
 
     it("ends as the new road's own view", () => {
-      const settled = settleView(onward(SETTLE_S), before, carry, SETTLE_S);
-      const own = onward(SETTLE_S);
+      const settled = settleView(onward(overS), before, carry, overS, overS);
+      const own = onward(overS);
       settled.position.forEach((value, i) => expect(value).toBeCloseTo(own.position[i] ?? 0, 6));
       settled.lookAt.forEach((value, i) => expect(value).toBeCloseTo(own.lookAt[i] ?? 0, 6));
     });

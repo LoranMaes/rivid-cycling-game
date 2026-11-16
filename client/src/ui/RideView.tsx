@@ -6,7 +6,7 @@ import { type GroupChoice, type PlacedRider, placeRiders, riderColour, roadNamed
 import { createPeerTracker } from "../multiplayer/peers";
 import { createSession, type Session } from "../multiplayer/session";
 import { createVoice } from "../multiplayer/voice";
-import { type CameraPose, cameraPose, carryOver, easeFrom, EYE_HEIGHT_M, GAZE_AHEAD, type Gaze, type PoseCarry, SETTLE_S } from "../ride/camera";
+import { type CameraPose, cameraPose, carryOver, easeFrom, EYE_HEIGHT_M, GAZE_AHEAD, type Gaze, type PoseCarry, SETTLE_S, TURN_ROUND_S } from "../ride/camera";
 import type { Profile } from "../profile/profile";
 import { createGradeSender } from "../ride/gradeSender";
 import { createNavigator, type Junction, locateJunction, withRoadBeyondStart } from "../ride/junction";
@@ -54,6 +54,32 @@ export interface RideResult {
 /** A change of direction sharper than this, on to another road, is a turn of the head and not a glide across. */
 const HEAD_TURN_RAD = Math.PI / 3;
 
+/** Which way a view looks over the ground, how far ahead, and how far down. */
+function gazeOf(view: CameraPose): { bearing: number; reach: number; drop: number } {
+  const east = view.lookAt[0] - view.position[0];
+  const south = view.lookAt[2] - view.position[2];
+  return { bearing: Math.atan2(east, -south), reach: Math.hypot(east, south), drop: view.lookAt[1] - view.position[1] };
+}
+
+/** The turn from one view's bearing to another's, the short way round, in radians. */
+function turnBetween(from: CameraPose, to: CameraPose): number {
+  const change = gazeOf(from).bearing - gazeOf(to).bearing;
+  return Math.atan2(Math.sin(change), Math.cos(change));
+}
+
+/**
+ * How long the view takes to settle onto a new road: the usual time for a fork, and longer the
+ * further the head has to turn, up to a turn right round (off the bottom of the climb, back onto
+ * the loop against its direction).
+ * @param before the view just before the change
+ * @param after the new road's own view at the change
+ */
+export function settleSeconds(before: CameraPose, after: CameraPose): number {
+  const turn = Math.abs(turnBetween(before, after));
+  if (turn <= HEAD_TURN_RAD) return SETTLE_S;
+  return SETTLE_S + ((TURN_ROUND_S - SETTLE_S) * (turn - HEAD_TURN_RAD)) / (Math.PI - HEAD_TURN_RAD);
+}
+
 /**
  * The view a moment after changing roads.
  *
@@ -68,20 +94,16 @@ const HEAD_TURN_RAD = Math.PI / 3;
  * @param before the view just before the change
  * @param carry `carryOver(before, the new road's view at the change)`
  * @param sinceS seconds since the change
+ * @param overS seconds the settling takes: `settleSeconds(before, the new road's view at the change)`
  */
-export function settleView(pose: CameraPose, before: CameraPose, carry: PoseCarry, sinceS: number): CameraPose {
-  const eased = easeFrom(pose, carry, sinceS);
-  const gaze = (view: CameraPose): { bearing: number; reach: number; drop: number } => {
-    const east = view.lookAt[0] - view.position[0];
-    const south = view.lookAt[2] - view.position[2];
-    return { bearing: Math.atan2(east, -south), reach: Math.hypot(east, south), drop: view.lookAt[1] - view.position[1] };
-  };
-  const from = gaze(before);
-  const to = gaze(pose);
-  const turn = Math.atan2(Math.sin(from.bearing - to.bearing), Math.cos(from.bearing - to.bearing));
+export function settleView(pose: CameraPose, before: CameraPose, carry: PoseCarry, sinceS: number, overS = SETTLE_S): CameraPose {
+  const eased = easeFrom(pose, carry, sinceS, overS);
+  const from = gazeOf(before);
+  const to = gazeOf(pose);
+  const turn = turnBetween(before, pose);
   if (Math.abs(turn) <= HEAD_TURN_RAD) return eased;
   // How much of the old view is left: the camera's own curve, with no speed at either end.
-  const t = Math.min(Math.max(sinceS / SETTLE_S, 0), 1);
+  const t = Math.min(Math.max(sinceS / overS, 0), 1);
   const left = 1 - t * t * t * (t * (t * 6 - 15) + 10);
   const bearing = to.bearing + turn * left;
   const reach = to.reach + (from.reach - to.reach) * left;
@@ -390,7 +412,7 @@ export function RideView({
 
       // Changing roads, the view swings across from where it was instead of snapping.
       let shown: CameraPose | null = null;
-      let carried: { carry: PoseCarry; before: CameraPose; atMs: number } | null = null;
+      let carried: { carry: PoseCarry; before: CameraPose; atMs: number; overS: number } | null = null;
 
       let last = performance.now();
       let hudAt = 0;
@@ -527,11 +549,11 @@ export function RideView({
           audio.update(sound, dt);
         }
         let pose = cameraPose(seen[navigator.routeId] ?? route, ride.state, gaze);
-        if (changedRoads && shown) carried = { carry: carryOver(shown, pose), before: shown, atMs: now };
+        if (changedRoads && shown) carried = { carry: carryOver(shown, pose), before: shown, atMs: now, overS: settleSeconds(shown, pose) };
         if (carried) {
           const sinceS = (now - carried.atMs) / 1000;
-          pose = settleView(pose, carried.before, carried.carry, sinceS);
-          if (sinceS >= SETTLE_S) carried = null;
+          pose = settleView(pose, carried.before, carried.carry, sinceS, carried.overS);
+          if (sinceS >= carried.overS) carried = null;
         }
         shown = pose;
         cockpit?.update({
