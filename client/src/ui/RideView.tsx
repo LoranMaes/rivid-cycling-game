@@ -23,6 +23,7 @@ import { createRide } from "../ride/rideLoop";
 import { createRoute, type Route } from "../ride/route";
 import { QUALITY, type Settings } from "../settings/settings";
 import type { TrainerLink } from "../trainer/link";
+import { createFlora, loadFlora } from "../world/flora";
 import { loadWorld } from "../world/loadWorld";
 import { toEarth } from "../world/geo";
 import { createWorldView, type WorldView } from "../world/scene";
@@ -177,6 +178,8 @@ export function RideView({
     cleanups.push(() => window.removeEventListener("keydown", onKey));
 
     void (async () => {
+      // The plants load alongside the world. A world without them, or with ones that will not load, is still one to ride.
+      const growing = loadFlora().catch(() => null);
       let data;
       try {
         data = await loadWorld((done, total) => {
@@ -191,6 +194,16 @@ export function RideView({
       const quality = QUALITY[settings.quality];
       const world = createWorldView(canvas, data, undefined, { shadowMapSize: quality.shadowMapSize });
       view = world;
+      const grown = await growing;
+      if (stopped) return;
+      const flora = grown ? createFlora(grown, world.uniforms) : null;
+      if (flora) {
+        world.add(flora.object);
+        cleanups.push(() => {
+          world.remove(flora.object);
+          flora.dispose();
+        });
+      }
       const chosen = data.routes.find((entry) => entry.info.id === routeId) ?? data.routes[0];
       if (!chosen) {
         setMessage("This world has no roads. Build it again with \"pnpm world:build\".");
@@ -536,6 +549,7 @@ export function RideView({
         world.camera.up.set(0, 1, 0);
         world.camera.lookAt(...pose.lookAt);
         world.camera.rotateZ(-pose.rollRad);
+        flora?.update(world.camera, now / 1000, weather.windMps);
         world.render(now / 1000);
         frames += 1;
         if (frames === 3) window.worldReady = true; // lets the screenshot script know the ride is drawn

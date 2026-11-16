@@ -16,6 +16,7 @@ import type { WorldData } from "../world/loadWorld";
 import { type CameraPose, carryOver, easeFrom, SETTLE_S } from "../ride/camera";
 import { type RideResult, RideView, settleView } from "./RideView";
 import { createFakeLink, emptyState, type FakeLink } from "./testing/fakeLink";
+import { WEATHER_PRESETS } from "../world/weather";
 
 const world = vi.hoisted(() => ({
   /** Resolves the loading of the world; until then the loading screen stays up. */
@@ -51,6 +52,7 @@ vi.mock("../world/scene", () => ({
       updateProjectionMatrix() {},
     },
     light: {},
+    uniforms: {},
     headlight: "auto",
     setSun() {},
     setConditions(conditions: (typeof world.conditions)[number]) {
@@ -89,6 +91,27 @@ vi.mock("../world/riderModel", () => ({
   createRiderModel: (_light: unknown, look: { jersey: string }) => ({ object: { rider: look.jersey, visible: true }, update() {}, setLook() {}, dispose() {} }),
 }));
 
+/** The island's plants, as a stand-in: whether there are any, and what the ride did with them. */
+const plants = vi.hoisted(() => ({
+  there: false,
+  fails: false,
+  object: { plants: true },
+  updates: [] as { timeS: number; windMps: number }[],
+  disposed: 0,
+}));
+vi.mock("../world/flora", () => ({
+  loadFlora: () => (plants.fails ? Promise.reject(new Error("no plants")) : Promise.resolve(plants.there ? { kinds: [] } : null)),
+  createFlora: () => ({
+    object: plants.object,
+    update(_camera: unknown, timeS: number, windMps: number) {
+      plants.updates.push({ timeS, windMps });
+    },
+    dispose() {
+      plants.disposed += 1;
+    },
+  }),
+}));
+
 /** Five kilometres due east, rising 2%. */
 function island(): WorldData {
   const centreline = new Float32Array(5001 * 3);
@@ -111,6 +134,7 @@ beforeEach(() => {
   world.overlays = [];
   world.added = [];
   world.removed = [];
+  Object.assign(plants, { there: false, fails: false, updates: [], disposed: 0 });
   world.fov = 58;
   // A trainer that takes the road's gradient, with a rider on it at 200 W.
   link = createFakeLink({ sources: { ...emptyState.sources, control: "trainer" } });
@@ -567,6 +591,36 @@ describe("riding together", () => {
     await startRiding();
     pass(1);
     expect(screen.queryByTestId("group-room")).toBeNull();
+  });
+});
+
+describe("plants on the island", () => {
+  it("puts them in the world, moves them with the wind every frame, and takes them away on leaving", async () => {
+    plants.there = true;
+    const view = render(<RideView link={link} onExit={onExit} profile={DEFAULT_PROFILE} settings={{ ...DEFAULT_SETTINGS, weather: "rain" }} />);
+    await settle();
+    await act(async () => world.finishLoading?.(island()));
+    await settle();
+    expect(world.added).toEqual([plants.object]);
+    pass(2);
+    expect(plants.updates.length).toBeGreaterThan(60);
+    expect(plants.updates.at(-1)?.windMps).toBe(WEATHER_PRESETS.rain.weather.windMps);
+    expect(plants.updates.at(-1)?.timeS).toBeGreaterThan(plants.updates[0]?.timeS ?? Infinity);
+    view.unmount();
+    pass(0.1);
+    expect(world.removed).toEqual([plants.object]);
+    expect(plants.disposed).toBe(1);
+  });
+
+  it.each([
+    ["has none", () => void (plants.there = false)],
+    ["cannot load them", () => void (plants.fails = true)],
+  ])("rides all the same when the world %s", async (_what, arrange) => {
+    arrange();
+    await startRiding();
+    pass(3);
+    expect(world.added).toEqual([]);
+    expect(text("hud-time")).toBe("0:02");
   });
 });
 

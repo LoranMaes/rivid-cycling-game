@@ -20,6 +20,7 @@
 // For measuring and scripting: bench (frame time), manual (frames drawn on request), debug (window.worldView).
 
 import { createCockpit } from "./cockpit";
+import { createFlora, loadFlora } from "./flora";
 import * as THREE from "three";
 import { createRoute } from "../ride/route";
 import { loadWorld, WorldMissingError } from "./loadWorld";
@@ -60,6 +61,8 @@ export async function startViewer(root: HTMLElement): Promise<void> {
   root.replaceChildren(canvas, status);
   status.textContent = "Loading the world…";
 
+  // "flora=0" leaves the plants out, to compare.
+  const growing = params.get("flora") === "0" ? Promise.resolve(null) : loadFlora().catch(() => null);
   let data;
   try {
     data = await loadWorld((done, total) => {
@@ -76,6 +79,9 @@ export async function startViewer(root: HTMLElement): Promise<void> {
   const view = createWorldView(canvas, data, look);
   if (params.has("headlight")) view.headlight = params.get("headlight") === "0" ? "off" : "on";
   if (params.has("debug")) window.worldView = view;
+  const grown = await growing;
+  const flora = grown ? createFlora(grown, view.uniforms) : null;
+  if (flora) view.add(flora.object);
 
   const chosen = data.routes.find((entry) => entry.info.id === params.get("route")) ?? data.routes[0];
   if (!chosen) return;
@@ -206,6 +212,7 @@ export async function startViewer(root: HTMLElement): Promise<void> {
       leanRad: 0,
       paused: false,
     });
+    flora?.update(view.camera, now / 1000, weatherNow().windMps);
     view.render(now / 1000);
     frames += 1;
     if (frames === 3) {
@@ -235,6 +242,7 @@ export async function startViewer(root: HTMLElement): Promise<void> {
         s = to;
         place();
         view.setConditions(conditionsAt(timeS));
+        flora?.update(view.camera, timeS, weatherNow().windMps);
         view.render(timeS);
       };
       return;

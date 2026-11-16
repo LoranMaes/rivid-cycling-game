@@ -21,10 +21,13 @@ world: a volcanic island 14 km across with two roads to ride from the trainer or
 ```sh
 pnpm install
 pnpm assets:fetch   # downloads the sky and the scanned materials (about 120 MB, once)
-pnpm world:build    # builds the island from elevation data (about 90 seconds)
+pnpm assets:models  # downloads the scanned plants (about 40 MB, once; the first run compiles a small library, so it needs a C++ compiler)
+pnpm world:build    # builds the island from elevation data (about 4 minutes)
+pnpm world:flora    # places the plants on the island (about 40 seconds; after world:build)
 ```
 
-The world and the assets are not in the repository; these two commands rebuild them.
+The world and the assets are not in the repository; these commands rebuild them. Without the two
+plant commands the island is simply bare.
 
 ## Run
 
@@ -35,6 +38,8 @@ The world and the assets are not in the repository; these two commands rebuild t
 | `pnpm scan` | Lists the fitness devices in Bluetooth range and exits. Use it to check Bluetooth access. |
 | `pnpm world:build` | Rebuilds the island in `client/public/world/`. |
 | `pnpm assets:fetch` | Downloads and prepares the sky and materials in `client/public/assets/`. |
+| `pnpm assets:models` | Downloads the scanned plants and prepares them in `client/public/assets/flora/`. |
+| `pnpm world:flora` | Places the plants on the island. Run it again after every `pnpm world:build`. |
 | `pnpm shots` | Captures the review viewpoints into `docs/look/`. Needs the dev server running. |
 | `pnpm --filter client footage` | Records the loops of riding that play behind the start screen, from the game, into `client/public/brand/routes/`. Needs the dev server. |
 | `pnpm --filter client demo` | Records a demo video of the whole flow into `docs/demo/demo.mp4`. Needs the dev server and a bridge started with `--no-ble` and without `--sim`. |

@@ -48,9 +48,49 @@ Development-only tools (Vite, vitest, TypeScript, testing libraries, `jsonschema
 Garmin's FIT SDK licence, not an open-source one, and is deliberately not part of what ships: the
 encoder in `client/src/ride/fit.ts` is ours.
 
+**Relay** (`crates/relay`): `tokio-tungstenite`, `futures-util`, `clap`, `tracing-subscriber` and what
+they pull in, all MIT or Apache-2.0. Rechecked on 2026-11-16 (289 packages): besides the table above,
+`rustls-webpki` and `untrusted` (ISC), `foldhash` (Zlib) and `subtle` (BSD-3-Clause), all permissive.
+
+**Desktop app** (`desktop/`), checked on 2026-11-16 with `pnpm licenses list --prod` and the packages'
+own `package.json`:
+
+| Package | Licence | Note |
+|---|---|---|
+| `electron` | MIT | Ships Chromium (BSD and other permissive licences) and FFmpeg as a separate library (LGPL-2.1). Electron's `LICENSE` and `LICENSES.chromium.html` are in every packaged app and must stay there. |
+| `electron-updater` and what it pulls in | MIT, ISC (`semver`), BlueOak-1.0.0 (`graceful-fs`, `sax`), Python-2.0 (`argparse`) | All permissive. Shipped inside the app. |
+| `electron-builder` | MIT | Build tool, not shipped. |
+
+## Services
+
+| Service | Used for | Terms | Note |
+|---|---|---|---|
+| Open-Meteo forecast API (`api.open-meteo.com`) | The live weather over the island; only the island's fixed coordinates are sent | The free API is for **non-commercial use only**, up to 10,000 requests a day. The data is CC BY 4.0: "Weather data by Open-Meteo.com", shown on the Display settings screen. | **Not allowed in a paid Rivid as it stands.** Before selling: their commercial plan (another host and a key), another source, or live weather off by default. |
+
+No other outside service is contacted. Voice names no STUN or TURN server unless a build is given one.
+
 ## How to recheck
 
 ```sh
 cargo metadata --format-version 1 | python3 -c "import json,sys,collections; print(collections.Counter(p.get('license') for p in json.load(sys.stdin)['packages']))"
 pnpm licenses list --prod
 ```
+
+## Plants
+
+The island's plants are scanned models from Poly Haven, fetched at 1k textures and converted by
+`tools/assets/models.py` into `client/public/assets/flora/` (not in the repository). All are CC0;
+none needs attribution. They belong with the table under "Assets and data" above.
+
+| Asset | Used for | Source | Licence | Attribution required |
+|---|---|---|---|---|
+| Model: `grass_bermuda_01` (1k) | Tufts of dry grass, put together from its single sprigs | https://polyhaven.com/a/grass_bermuda_01 | CC0 | No |
+| Model: `wild_rooibos_bush` (1k), its plants c and d | Low twiggy bushes | https://polyhaven.com/a/wild_rooibos_bush | CC0 | No |
+| Model: `cheiridopsis_succulent` (1k), its plants a and b | Succulents | https://polyhaven.com/a/cheiridopsis_succulent | CC0 | No |
+| Model: `crystalline_iceplant` (1k), its plant a | Iceplant mats near the sea | https://polyhaven.com/a/crystalline_iceplant | CC0 | No |
+| Model: `dead_quiver_branch_01` (1k) | Dead wood | https://polyhaven.com/a/dead_quiver_branch_01 | CC0 | No |
+| Model: `searsia_lucida` (1k), its plants d and e | A leafy shrub and a small bushy tree | https://polyhaven.com/a/searsia_lucida | CC0 | No |
+| Model: `quiver_tree_02` (1k) | A small tree with a crown of rosettes | https://polyhaven.com/a/quiver_tree_02 | CC0 | No |
+
+The Python tools are not shipped. Those that prepare the plants use numpy and scipy (BSD-3-Clause),
+Pillow (MIT-CMU) and meshoptimizer with its Python wrapper (MIT), all run with `uv`.

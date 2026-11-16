@@ -10,6 +10,8 @@
     "lint": "cargo clippy --workspace --all-targets -- -D warnings && pnpm --filter client typecheck",
     "world:build": "uv run tools/world/build.py",
     "assets:fetch": "uv run tools/assets/fetch.py",
+    "assets:models": "uv run tools/assets/models.py",
+    "world:flora": "uv run tools/world/flora.py",
     "shots": "pnpm --filter client shots",
     "flow": "pnpm --filter client flow",
     "desktop:dev": "pnpm --filter rivid-desktop dev",
