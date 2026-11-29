@@ -130,3 +130,10 @@ On macOS the app that starts the bridge needs Bluetooth permission. See
 - [Licences](docs/licenses.md)
 - [First trainer test](docs/checkpoint-1.md)
 - [Design of the free ride MVP](docs/superpowers/specs/2026-11-15-free-ride-mvp-design.md)
+
+## Licence
+
+Rivid's own code and content are released under the [PolyForm Noncommercial License 1.0.0](LICENSE.md):
+you may read, run and change it for personal, hobby, research or educational use, but not use it
+commercially. All commercial rights stay with Loran Maes. Third-party assets and dependencies keep their
+own licences, listed in [docs/licenses.md](docs/licenses.md).

@@ -5,7 +5,7 @@
   "private": true,
   "description": "Rivid, an indoor cycling game: the desktop app",
   "author": "Rivid",
-  "license": "UNLICENSED",
+  "license": "PolyForm-Noncommercial-1.0.0",
   "type": "module",
   "main": "src/main.js",
   "scripts": {
